@@ -518,6 +518,13 @@ test('보태는 동료 카드는 숫자인지 효과인지만 알림', () => {
   assert.deepEqual(view(1).offers.map((o) => o.id), ['a-water', null], '보탠 본인만 자기 카드를 안다');
 });
 
+test('index.html 의 파일 주소에 지금 버전이 붙어 있음 (옛 파일과 섞이지 않게)', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
+  const files = [...html.matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(files.length > 10);
+  for (const f of files) assert.ok(f.endsWith(`?v=${CONFIG.version}`), f);
+});
+
 test('인원은 3~5명만', () => {
   assert.deepEqual(Object.keys(CONFIG.players), ['3', '4', '5']);
   assert.throws(() => E.createGame(CONFIG, { players: 1 }));
