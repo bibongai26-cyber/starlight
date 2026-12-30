@@ -6,7 +6,7 @@ USE = {
     # 속성
     'fire': 'flame', 'water': 'water-drop', 'wind': 'whirlwind', 'earth': 'peaks', 'electric': 'power-lightning',
     # 추가 효과
-    'heal': 'recycle', 'draw': 'card-draw', 'guard': 'stone-wall', 'stun': 'broken-axe',
+    'heal': 'recycle', 'draw': 'card-draw', 'guard': 'stone-wall', 'combo': 'crossed-slashes', 'taunt': 'human-target',
     # 스킬, 동료
     'wild': 'polar-star', 'ally': 'shaking-hands',
     # 합체 공격, 장난꾸러기

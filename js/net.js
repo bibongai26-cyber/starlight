@@ -2,7 +2,7 @@
  * 가입이나 설정이 없습니다. 큰 화면이 방 번호로 자기를 알리면, 손패 기기가 그 번호로 바로 연결합니다.
  * PeerJS 공용 서버는 서로를 찾아 줄 때만 쓰고, 게임 내용은 기기끼리 주고받습니다.
  * 게임 규칙은 모릅니다. 주고받는 말(t):
- *   손패 → 큰 화면  join { uid, name, want? }   act { body }   bye   ping
+ *   손패 → 큰 화면  join { uid, name, want? }   act { body }   away(창이 닫힘)   bye(스스로 나감)   ping
  *   큰 화면 → 손패  view { pub, priv }          closed   replaced   ping
  * uid 는 기기마다 하나인 비밀 번호. 다시 연결해도 같은 자리에 앉게 해 준다.
  */
@@ -10,7 +10,7 @@
   const SDK = 'js/vendor/peerjs.min.js';
   const PREFIX = 'starlight-expedition-';
   const PING = 2000;     // 살아 있다는 신호 간격
-  const SILENT = 9000;   // 이만큼 조용하면 끊긴 것으로 본다
+  const SILENT = 6000;   // 이만큼 조용하면 끊긴 것으로 본다
   const UID_KEY = 'starlight/uid';
 
   const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -99,6 +99,7 @@
           }
           const mine = me();
           if (!mine) return;
+          if (m.t === 'away') { gone(); return; }
           mine.seen = Date.now();
           if (!mine.online) { mine.online = true; changed(); }
           if (m.t === 'act' && m.body && typeof m.body === 'object') on.action(uid, m.body);
@@ -156,7 +157,9 @@
     let ok; let no;
     const first = new Promise((a, b) => { ok = a; no = b; });
 
-    function stop() { over = true; live = false; clearTimeout(retry); clearInterval(tick); const p = peer; if (p) setTimeout(() => kill(p), 500); }
+    const away = () => tell(conn, { t: 'away' }); // 창을 닫거나 새로고침하면 큰 화면이 바로 알게
+    addEventListener('pagehide', away);
+    function stop() { over = true; live = false; removeEventListener('pagehide', away); clearTimeout(retry); clearInterval(tick); const p = peer; if (p) setTimeout(() => kill(p), 500); }
 
     function attempt() {
       if (over) return;
@@ -196,7 +199,7 @@
     let last = Date.now(); let pinged = 0;
     const tick = setInterval(() => {
       const now = Date.now();
-      if (now - last > 4000) seen = Math.max(seen, now - SILENT + 3000); // 화면이 꺼졌다 켜짐: 3초 안에 대답이 없으면 다시 잇는다
+      if (now - last > 3000) seen = Math.max(seen, now - SILENT + 3000); // 화면이 꺼졌다 켜짐: 3초 안에 대답이 없으면 다시 잇는다
       last = now;
       if (!live) return;
       if (now - pinged >= PING) { pinged = now; tell(conn, { t: 'ping' }); }

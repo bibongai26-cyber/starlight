@@ -9,11 +9,11 @@ const E = require('../js/engine.js');
 function mulberry(a) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const EFFECT = { heal: 1.15, draw: 1.4, guard: 1.2, stun: 1.1 };
+const EFFECT = { heal: 1, draw: 5, guard: 4, combo: 2.5, taunt: 1.5 };
 function worth(c) {
   if (c.kind === 'skill') return 7;
-  if (c.kind === 'ally') return c.effect ? 4.5 : 1.5 + c.value;
-  return 1.5 + c.value * (c.effect ? EFFECT[c.effect] : 0.95);
+  if (c.kind === 'ally') return c.effect ? 1 + EFFECT[c.effect] : 1.5 + c.value;
+  return 1.5 + c.value * 0.95 + (EFFECT[c.effect] || 0);
 }
 
 function subsets(hand) {
@@ -21,13 +21,15 @@ function subsets(hand) {
   for (let m = 1; m < 1 << hand.length; m++) out.push(hand.filter((_, i) => m & (1 << i)));
   return out;
 }
-// 함께 낼 수 있는 모든 묶음 (한 장, 또는 같은 숫자끼리)
+// 함께 낼 수 있는 모든 묶음 (한 장, 또는 같은 숫자끼리, 거기에 별빛을 얹은 것)
 function sets(s) {
   const own = s.players[s.turn].hand.filter(E.usable);
   const out = own.filter((c) => c.kind === 'skill').map((c) => [c]);
   const byValue = {};
   for (const c of own) if (c.kind !== 'skill') (byValue[c.value] = byValue[c.value] || []).push(c);
   for (const group of Object.values(byValue)) out.push(...subsets(group));
+  const star = own.find((c) => c.kind === 'skill');
+  if (star) out.push(...out.filter((x) => x[0].kind !== 'skill').map((x) => [...x, star]));
   return out.filter((x) => !E.playError(s, x));
 }
 // 막기: 가장 아깝지 않은 조합. 동료 카드는 한 장까지, 그래도 안 되면 여러 장까지 찾는다
@@ -35,18 +37,21 @@ function bestDefense(s) {
   const own = [[], ...subsets(s.players[s.turn].hand.filter(E.usable))].map((set) => ({ set, sum: E.sum(set), cost: set.reduce((n, x) => n + worth(x), 0) }));
   const bonus = E.defenseBonus(s, s.turn);
   const atk = E.attackOf(E.enemyOf(s));
-  const half = s.rules.stunMultiplier;
   const options = E.assistOptions({ ...s, phase: 'defend' });
-  const extra = (h) => (s.players[h.player].job === 'bard' ? s.rules.jobs.bard.bonus : 0);
+  const bard = (h) => s.players[h.player].job === 'bard';
+  const room = s.players.filter((p, i) => i !== s.turn && p.hand.length < s.rules.handLimit).length + 1;
   let best = null;
   const tryWith = (help) => {
     let got = bonus; let size = 0; let cost = 0; const fx = {};
-    for (const h of help) { size += h.card.value + extra(h); if (h.card.suit) got += h.card.value + extra(h); else fx[h.card.effect] = true; cost += worth(h.card); }
+    for (const h of help) {
+      if (h.card.suit) { const v = h.card.value + (bard(h) ? s.rules.jobs.bard.bonus : 0); size += v; got += v; } else fx[h.card.effect] = (fx[h.card.effect] || 0) + (bard(h) ? s.rules.jobs.bard.times : 1);
+      cost += worth(h.card);
+    }
     for (const o of own) {
       const total = o.sum + size;
-      const need = Math.floor(Math.max(0, atk - (fx.guard ? total : 0)) * (s.stunned || fx.stun ? half : 1));
+      const need = Math.max(0, atk - (fx.guard || 0) * s.rules.guard);
       if (o.sum + got < need) continue;
-      const gain = (fx.guard ? Math.min(total, atk) * 1.4 : 0) + (fx.draw ? total * 1.2 : 0) + (fx.heal ? Math.min(total, s.discard.length) * 0.7 : 0);
+      const gain = Math.min((fx.guard || 0) * s.rules.guard, atk) * 1.6 + (fx.draw || 0) * Math.min(room, s.deck.length) * 1.4 + (fx.heal ? Math.min(total, s.discard.length) * 0.7 : 0);
       const c = o.cost + cost - gain;
       if (!best || c < best.c) best = { c, a: { type: 'defend', cards: o.set.map((x) => x.id), assists: help.map((h) => ({ player: h.player, card: h.card.id })) } };
     }
@@ -61,14 +66,14 @@ function bestDefense(s) {
   return best.a;
 }
 function bestNext(s) {
-  let who = 0; let top = -1;
-  s.players.forEach((p, i) => { const v = E.guardValue(p.hand); if (v > top) { top = v; who = i; } });
+  let who = 0; let most = -1;
+  s.players.forEach((p, i) => { const v = E.guardValue(p.hand); if (v > most) { most = v; who = i; } });
   return { type: 'chooseNext', player: who };
 }
 function score(s) {
   if (s.result === 'win') return 1e6;
   if (s.result === 'lose') return -1e6;
-  let v = s.reviveTokens * 45 + s.teamTokens * 24;
+  let v = s.reviveTokens * 45 + s.teamTokens * 14;
   s.enemies.forEach((e, i) => {
     v += 1.35 * (e.maxHp - Math.max(0, e.hp));
     if (e.outcome) v += 14 + (e.outcome === 'recruited' ? 8 : 0);
@@ -77,17 +82,25 @@ function score(s) {
   for (const p of s.players) { for (const x of p.hand) v += worth(x); v -= Math.max(0, 11 - E.guardValue(p.hand)) * 0.8; }
   return v + Math.min(s.deck.length, 16) * 1.3;
 }
-// 행동 하나를 해 보고, 반격까지 막은 뒤의 점수
-function value(s, a) {
-  let t = E.apply(s, a).state;
+const top = (list) => list.reduce((best, x) => (x.v > best.v ? x : best));
+// 도발: 받아서 가장 덜 아픈 사람
+const bestTaunt = (s) => top(s.players.map((_, player) => ({ a: { type: 'taunt', player }, v: settle(E.apply(s, { type: 'taunt', player }).state) }))).a;
+// 반격까지 막은 뒤의 점수. 연격이면 그만 내거나 한 번 더 내는 것 중 좋은 쪽
+function settle(t, deep) {
+  if (t.phase === 'taunt') t = E.apply(t, bestTaunt(t)).state;
   if (t.phase === 'defend') t = E.apply(t, bestDefense(t)).state;
-  return score(t) - (t.phase === 'crisis' ? 60 : 0);
+  if (t.phase === 'play' && t.combo) {
+    const next = [{ type: 'pass' }, ...(deep ? [] : sets(t).map((x) => ({ type: 'play', cards: x.map((c) => c.id) })))];
+    return Math.max(...next.map((a) => settle(E.apply(t, a).state, true)));
+  }
+  return score(t) - (t.phase === 'crisis' ? 60 : 0) + (t.phase === 'chooseNext' ? 2 : 0);
 }
+const value = (s, a) => settle(E.apply(s, a).state);
 const bestPlay = (s) => sets(s).reduce((best, x) => Math.max(best, value(s, { type: 'play', cards: x.map((c) => c.id) })), -1e7);
 
 // 동료 카드: 보태서 좋아질 때만 한 사람씩 추가
 function withAssists(s, item) {
-  if (item.a.type !== 'play' || item.a.cards[0].startsWith('skill')) return item;
+  if (item.a.type !== 'play' || item.a.cards.every((id) => id.startsWith('skill'))) return item;
   let best = item;
   const used = new Set();
   for (const h of E.assistOptions(s)) {
@@ -108,7 +121,7 @@ const strike = (s, picks) => {
 function teamPicks(s, rnd, slip) {
   const options = s.players.map((p, player) => p.hand.filter((card) => E.teamCard(s, player, card)).map((card) => ({ player, card, cost: worth(card) }))).filter((l) => l.length);
   const { hp } = E.enemyOf(s);
-  const power = (picks) => E.teamDamage(s, picks.map((p) => p.card));
+  const power = (picks) => E.teamDamage(s, picks);
   let list = [[]];
   for (const o of options) list = list.flatMap((l) => (rnd() < slip ? [[...l, o[Math.floor(rnd() * o.length)]]] : o.map((x) => [...l, x])));
   let best = null; let kill = null; let exact = null;
@@ -121,16 +134,13 @@ function teamPicks(s, rnd, slip) {
   }
   return [exact, kill, best].filter(Boolean).map((x) => x.l);
 }
-function valueAfter(t) {
-  const end = t.phase === 'defend' ? E.apply(t, bestDefense(t)).state : t;
-  return score(end) - (end.phase === 'crisis' ? 60 : 0);
-}
 
 function choose(s, rnd, slip) {
   if (s.phase === 'crisis') return { type: 'revive' };
   if (s.phase === 'scout') return { type: 'arrange', order: E.scouted(s).sort((a, b) => worth(b) - worth(a)).map((c) => c.id) };
   if (s.phase === 'defend') return bestDefense(s);
   if (s.phase === 'chooseNext') return bestNext(s);
+  if (s.phase === 'taunt') return bestTaunt(s);
   const blind = { ...s, deck: s.deck.slice() }; // 뽑기 순서는 모르는 것으로
   for (let i = blind.deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [blind.deck[i], blind.deck[j]] = [blind.deck[j], blind.deck[i]]; }
 
@@ -149,7 +159,7 @@ function choose(s, rnd, slip) {
   if (job === 'alchemist') hand.forEach((c) => then({ type: 'brew', card: c.id }, 1));
   if (job === 'gambler') then({ type: 'gamble' }, 3);
 
-  if (E.canTeam(s)) for (const picks of teamPicks(blind, rnd, slip)) options.push({ a: { type: 'strike', picks }, v: valueAfter(strike(blind, picks)) });
+  if (E.canTeam(s)) for (const picks of teamPicks(blind, rnd, slip)) options.push({ a: { type: 'strike', picks }, v: settle(strike(blind, picks)) });
 
   options.sort((x, y) => y.v - x.v);
   const ranked = [...options.slice(0, 6).map((o) => withAssists(blind, o)), ...options.slice(6)].sort((x, y) => y.v - x.v);

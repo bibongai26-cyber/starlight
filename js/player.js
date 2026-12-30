@@ -4,7 +4,7 @@
   const S = root.SE_SYNC;
   const U = root.SE_UI;
   const { $, esc, store } = U;
-  const SAVE_KEY = 'starlight/player/v2';
+  const SAVE_KEY = 'starlight/player/v3';
 
   let net = null;        // 들어간 방 (net.js)
   let room = null;
@@ -22,8 +22,13 @@
   let fresh = [];        // 새로 뽑은 카드
   let ctl = null;
 
-  const saved = () => { const s = store.get(SAVE_KEY); return s && s.room && Date.now() - s.time < 12 * 3600e3 ? s : null; };
+  const saved = () => { const s = store.get(SAVE_KEY); return s && s.room && Date.now() - s.time < 3 * 3600e3 ? s : null; };
   const forget = () => store.set(SAVE_KEY, { name });
+  let kept = 0;
+  /** left: 스스로 나갔으면 참. 창이 닫힌 것뿐이면 다시 열 때 바로 돌아간다 */
+  const keep = (left) => { kept = Date.now(); store.set(SAVE_KEY, { room, name, time: kept, left: !!left }); };
+  const dropped = () => { const s = saved(); return !!s && !s.left && Date.now() - s.time < 30 * 60e3; };
+  const playing = () => !!(pub && priv && !pub.lobby && pub.phase !== 'over');
 
   function form(code) {
     const s = store.get(SAVE_KEY) || {};
@@ -46,7 +51,7 @@
       room = null; form(code);
       throw e;
     }
-    store.set(SAVE_KEY, { room, name, time: Date.now() });
+    keep();
     U.keepAwake();
     draw();
   }
@@ -55,6 +60,7 @@
   function onView(nextPub, nextPriv) {
     pub = nextPub; priv = nextPriv;
     clearTimeout(waiting); waiting = 0;
+    if (Date.now() - kept > 60e3) keep();
     if (!pub.lobby && priv) {
       const newGame = seenGame !== pub.game;
       const now = Object.fromEntries(priv.seats.map((i) => [i, priv.hands[i].map((c) => c.id)]));
@@ -75,6 +81,7 @@
   }
 
   function onEnd(why) {
+    root.SE_MAIN.guard(false);
     if (why === 'closed') forget(); // 다른 창으로 옮긴 경우에는 그 창이 쓰고 있다
     room = null; net = null;
     U.closeDialog();
@@ -104,7 +111,7 @@
       });
     }
     root.SE_MAIN.game('hand');
-    ctl.set({ state, viewer, all: pub.test, offers: pub.offers, needHelp: pub.needHelp, count: pub.count, waiting: !!waiting, fresh });
+    ctl.set({ state, viewer, all: pub.test, offers: state.offers, needHelp: pub.needHelp, count: pub.count, short: pub.short, paused: pub.paused, waiting: !!waiting, fresh });
     if (seenGame !== pub.game) { seenGame = pub.game; U.showJobs(pub.test ? state.players : [state.players[viewer]], true); }
   }
 
@@ -122,19 +129,25 @@
     } else message('이미 모두 원정 중이에요.');
   }
 
+  // 하던 판이 있으면 첫 화면에 "게임으로 돌아가기"를 남긴다
   function leave() {
     if (net) net.leave();
-    forget();
+    if (!pub || playing()) keep(true); else forget();
+    U.closeDialog();
     net = null; room = null;
     root.SE_MAIN.notice('', true);
     root.SE_MAIN.home();
   }
 
+  const askLeave = () => (playing() ? U.ask('게임에서 나갈까요?', '나가면 모두의 게임이 멈춰요. 첫 화면에서 바로 돌아올 수 있어요.', 'leave-now', '나가기') : leave());
+
   root.SE_PLAYER = {
-    form, join, resume, saved,
+    form, join, resume, saved, dropped,
     claim: (i) => net.claim(i),
+    askLeave,
     command: {
-      'player-leave': leave,
+      'player-leave': askLeave,
+      'leave-now': leave,
       menu: () => U.openDialog(`<h2>메뉴</h2><p class="room-code">방 번호 <b>${room}</b></p>
         <button type="button" class="side" data-do="rules">규칙</button>
         <button type="button" class="side" data-do="jobs">직업</button>

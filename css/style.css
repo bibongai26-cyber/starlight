@@ -339,6 +339,15 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
   .stage:not(.big) .piles { top: 4px; gap: 7px; }
 }
 
+/* ---------- 멈춤, 전체화면 ---------- */
+.pause { position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; padding: 64px 16px 16px; background: #060a0ce0; text-align: center; }
+.pause > div { display: grid; gap: 2dvh; justify-items: center; }
+.pause h2 { font-size: clamp(30px, 8dvh, 80px); line-height: 1.2; } .pause p { font-size: clamp(17px, 3.4dvh, 34px); line-height: 1.4; } .pause b { font-family: var(--display); color: var(--brass); }
+.bar { position: relative; z-index: 5; }
+.fs .icon + .icon { display: none; } :fullscreen .fs .icon { display: none; } :fullscreen .fs .icon + .icon { display: block; }
+.setup { position: relative; } .setup > .fs { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; display: grid; place-items: center; font-size: 26px; }
+.talk { display: flex; align-items: center; gap: 10px; } .talk .icon { font-size: 24px; }
+
 /* ---------- 각자의 기기: 손패만 (휴대폰 세로, 태블릿 가로·세로) ---------- */
 .game.only-hand { grid-template: minmax(0, 1fr) / minmax(0, 1fr); height: 100dvh; }
 .hand.full { border: 0; padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); gap: 10px; min-height: 0; transition: background .3s; }

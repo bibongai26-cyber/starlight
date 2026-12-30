@@ -16,7 +16,7 @@ const RULES = JSON.parse(JSON.stringify(CONFIG));
 RULES.abilityPer = 'enemy';
 RULES.players[4] = { hand: 5, skills: { wild: 2 }, hp: [15, 22, 35], atk: [7, 11, 14] };
 Object.assign(RULES.jobs.knight, { bonus: 2 }); Object.assign(RULES.jobs.guardian, { bonus: 1 });
-Object.assign(RULES.jobs.alchemist, { draw: 2 }); Object.assign(RULES.jobs.smith, { bonus: 2 }); Object.assign(RULES.jobs.bard, { bonus: 2 }); Object.assign(RULES.jobs.hunter, { bonus: 3 });
+Object.assign(RULES.jobs.alchemist, { draw: 2 }); Object.assign(RULES.jobs.smith, { bonus: 2 }); Object.assign(RULES.jobs.bard, { bonus: 2, times: 2 }); Object.assign(RULES.effects.guard, { amount: 3 }); Object.assign(RULES.effects.draw, { amount: 1 }); RULES.teamShare = 0.5; Object.assign(RULES.jobs.hunter, { bonus: 3 });
 
 // 원하는 상황을 만든다: 0번 차례, 적 속성 지정
 function setup({ hands, suit = 'fire', deck = [], discard = [], hp, enemyIndex = 0, tokens = 1, jobs = false } = {}) {
@@ -86,9 +86,10 @@ test('함께 낼 수 있는 조합: 같은 숫자면 종류와 속성에 상관�
   const ok = (...x) => assert.equal(E.playError(g, x), null);
   const no = (...x) => assert.ok(E.playError(g, x));
   ok(c('fire', 9)); ok(wild()); ok(s('fire', 5, 'heal'), c('wind', 5)); ok(c('fire', 9), s('fire', 9, 'draw'), c('wind', 9), c('earth', 9));
-  ok(c('fire', 10), c('water', 10), c('wind', 10), s('earth', 10, 'stun'));
+  ok(c('fire', 10), c('water', 10), c('wind', 10), s('earth', 10, 'combo'));
+  ok(wild(), c('fire', 2)); ok(c('fire', 9), wild(), c('wind', 9)); no(wild(), c('fire', 3), c('wind', 4)); // 별빛은 다른 카드와 함께
   ok(c('fire', 10), { id: 'e', kind: 'enemy', suit: 'wind', value: 10 });
-  no(); no(c('fire', 3), c('wind', 4)); no(wild(), c('fire', 2)); no(wild(1), wild(2)); no(ally('fire')); no(ally('fire'), c('wind', 1));
+  no(); no(c('fire', 3), c('wind', 4)); no(wild(1), wild(2)); no(wild(1), wild(2), c('fire', 2)); no(ally('fire')); no(ally('fire'), c('wind', 1));
   no(aid('heal'));
 });
 
@@ -99,7 +100,7 @@ test('일반 카드는 추가 효과가 없고, 특수 카드의 피해는 숫�
   assert.equal(q.damage, 5); assert.deepEqual(q.active, ['guard'], '적과 같은 속성이어도 효과가 통함');
 });
 
-test('추가 효과 값은 낸 카드의 합계', () => {
+test('회복은 낸 카드의 합계만큼', () => {
   const discard = many('earth', 2, 3, 4, 5, 6, 7, 8, 9, 10).concat(many('wind', 2, 3, 4));
   const r = play(setup({ hands: [[c('earth', 5), s('fire', 5, 'heal'), c('earth', 10)]], suit: 'wind', discard, enemyIndex: 3, deck: [c('fire', 2)] }), [c('earth', 5), s('fire', 5, 'heal')]);
   assert.equal(r.deck.length, 11); assert.equal(r.discard.length, 2);
@@ -112,29 +113,59 @@ test('회복이 보급보다 먼저', () => {
   assert.deepEqual(r.players.map((p) => p.hand.length), [2, 1, 1, 1]);
 });
 
-test('보급: 현재 차례부터 한 장씩, 가득 찬 사람은 건너뜀', () => {
-  const r = play(setup({ hands: [[s('wind', 4, 'draw'), c('water', 10)], many('earth', 2, 3, 4, 5, 6), [], []], suit: 'electric', deck: many('fire', 2, 3, 4, 5, 6, 7) }), s('wind', 4, 'draw'));
+test('보급: 모두 한 장씩, 가득 찬 사람은 건너뛰고, 두 장을 함께 내면 두 번', () => {
+  const deck = many('fire', 2, 3, 4, 5, 6, 7, 8, 9, 10);
+  const hands = [[s('wind', 4, 'draw'), s('earth', 4, 'draw'), c('water', 10)], many('earth', 2, 3, 4, 5, 6), [], []];
+  const r = play(setup({ hands, suit: 'electric', deck }), s('wind', 4, 'draw'));
   assert.deepEqual(r.players.map((p) => p.hand.length), [3, 5, 1, 1]);
-  assert.deepEqual(ids(r.deck), ['n-fire-6', 'n-fire-7']); assert.equal(r.players[2].hand[0].id, 'n-fire-3');
+  assert.equal(r.deck.length, 6); assert.equal(r.players[2].hand[0].id, 'n-fire-3');
+  assert.deepEqual(play(setup({ hands, suit: 'fire', hp: 30, deck }), [hands[0][0], hands[0][1]]).players.map((p) => p.hand.length), [3, 5, 2, 2]);
 });
 
-test('방벽: 공격력 감소가 누적되고 0이면 반격 없음', () => {
-  let g = setup({ hands: [[s('water', 4, 'guard'), c('fire', 3)], [s('earth', 3, 'guard')]], suit: 'fire' });
+test('방벽: 숫자와 상관없이 공격력 -3, 누적되고 0이면 반격 없음', () => {
+  let g = setup({ hands: [[s('water', 4, 'guard'), s('wind', 4, 'guard'), c('fire', 4)], [s('earth', 3, 'guard')]], suit: 'fire' });
+  assert.equal(E.preview(g, ['s-water-4', 's-wind-4']).counter, 1, '두 장이면 -6');
   g = play(g, s('water', 4, 'guard'));
-  assert.equal(E.counterOf(g), 3); assert.equal(g.phase, 'defend');
-  g = E.apply(g, { type: 'defend', cards: ['n-fire-3'] }).state;
-  g = play(g, s('earth', 3));
+  assert.equal(E.counterOf(g), 4); assert.equal(g.phase, 'defend');
+  g = E.apply(g, { type: 'defend', cards: ['n-fire-4'] }).state;
+  foe(g).baseAtk = 6; g = play(g, s('earth', 3));
   assert.equal(E.attackOf(foe(g)), 0); assert.equal(g.phase, 'play'); assert.equal(g.turn, 2);
 });
 
-test('약화: 이번 반격만 절반, 다음 차례에는 원래대로', () => {
-  let g = setup({ hands: [[s('electric', 4, 'stun'), c('fire', 3)], [c('fire', 2), c('fire', 9)]], suit: 'fire' });
-  assert.equal(E.preview(g, ['s-electric-4']).counter, 3);
-  g = play(g, s('electric', 4));
-  assert.equal(E.counterOf(g), 3, '7의 절반, 버림');
-  g = E.apply(g, { type: 'defend', cards: ['n-fire-3'] }).state;
-  g = play(g, c('fire', 2));
-  assert.equal(E.counterOf(g), 7);
+test('연격: 반격 전에 한 번 더 내고, 그만 내면 반격', () => {
+  const hands = [[s('earth', 4, 'combo'), c('earth', 3), c('earth', 8), c('fire', 9)], [aid('combo')], [], []];
+  let g = play(setup({ hands, suit: 'earth', hp: 40 }), s('earth', 4));
+  assert.equal(g.phase, 'play'); assert.equal(g.turn, 0); assert.equal(g.combo, true); assert.equal(foe(g).hp, 36);
+  const stop = E.apply(g, { type: 'pass' }).state; // 그만 내기는 패스로 세지 않음
+  assert.equal(stop.phase, 'defend'); assert.equal(stop.passStreak, 0); assert.equal(stop.stats.passes, 0); assert.equal(stop.combo, false);
+  g = play(g, c('earth', 3), { assists: [{ player: 1, card: 'aid-combo' }] }); // 동료의 연격으로 또 한 번
+  assert.equal(g.combo, true); assert.equal(g.phase, 'play');
+  g = play(g, c('earth', 8));
+  assert.equal(g.phase, 'defend'); assert.equal(foe(g).hp, 25);
+  const kill = play(setup({ hands: [[s('earth', 4, 'combo'), c('fire', 2)]], suit: 'earth', hp: 3 }), s('earth', 4));
+  assert.equal(kill.enemyIndex, 1); assert.equal(kill.combo, false); assert.equal(kill.extra, 0);
+});
+
+test('도발: 고른 사람이 막고, 다음 차례는 원래 차례의 다음 사람', () => {
+  const hands = [[s('earth', 4, 'taunt'), ally('wind', 3)], [], [c('fire', 9), c('fire', 2)], []];
+  const g = play(setup({ hands, suit: 'earth', hp: 40 }), s('earth', 4));
+  assert.equal(g.phase, 'taunt');
+  let r = E.apply(g, { type: 'taunt', player: 2 }).state;
+  assert.equal(r.phase, 'defend'); assert.equal(r.turn, 2); assert.equal(r.back, 0);
+  assert.deepEqual(E.assistOptions(r).map((h) => h.player), [0], '떠넘긴 사람도 동료 카드로 도울 수 있음');
+  r = E.apply(r, { type: 'defend', cards: ['n-fire-9'] }).state;
+  assert.equal(r.turn, 1); assert.equal(r.back, null);
+  const lost = E.apply(g, { type: 'taunt', player: 3 }).state; // 못 막는 사람을 고르면 위기, 부활한 뒤에도 순서는 같음
+  assert.equal(lost.phase, 'crisis'); assert.equal(E.apply(lost, { type: 'revive' }).state.turn, 1);
+  assert.throws(() => E.apply(g, { type: 'taunt', player: 9 }));
+  const quiet = setup({ hands, suit: 'earth', hp: 40 }); foe(quiet).baseAtk = 0;
+  assert.equal(play(quiet, s('earth', 4)).phase, 'play', '반격이 없으면 고를 일도 없음');
+});
+
+test('연격과 도발을 함께: 다 낸 뒤에 받을 사람을 고름', () => {
+  let g = play(setup({ hands: [[s('earth', 4, 'taunt'), s('fire', 4, 'combo'), c('earth', 2)], [c('fire', 9)]], suit: 'earth', hp: 40 }), [s('earth', 4), s('fire', 4)]);
+  assert.equal(g.phase, 'play'); assert.equal(g.combo, true);
+  g = play(g, c('earth', 2)); assert.equal(g.phase, 'taunt');
 });
 
 test('별빛: 반격 없이 다음 차례 지정', () => {
@@ -142,6 +173,20 @@ test('별빛: 반격 없이 다음 차례 지정', () => {
   assert.equal(g.phase, 'chooseNext'); assert.equal(foe(g).hp, 15);
   g = E.apply(g, { type: 'chooseNext', player: 3 }).state;
   assert.equal(g.turn, 3); assert.equal(g.phase, 'play');
+});
+
+test('별빛과 다른 카드를 함께: 피해와 효과는 그대로, 반격 없이 다음 차례 지정', () => {
+  const hands = [[wild(), c('earth', 10), s('earth', 4, 'guard'), s('fire', 4, 'combo'), c('fire', 2)], [ally('earth', 3)], [], []];
+  const g = setup({ hands, hp: 30 });
+  const p = E.preview(g, ['wild-1', 'n-earth-10']); assert.equal(p.damage, 10); assert.equal(p.skill, 'wild');
+  let r = play(g, [wild(), c('earth', 10)], { assists: [{ player: 1, card: 'a-earth' }] });
+  assert.equal(foe(r).hp, 17); assert.equal(r.phase, 'chooseNext'); assert.equal(r.players[0].hand.length, 3);
+  assert.equal(E.apply(r, { type: 'chooseNext', player: 2 }).state.turn, 2);
+  r = play(g, [s('earth', 4), wild(), s('fire', 4)]); // 연격까지: 한 번 더 내고 나서 다음 사람
+  assert.equal(foe(r).shield, 3); assert.equal(r.combo, true);
+  r = play(r, c('earth', 10)); assert.equal(r.phase, 'chooseNext');
+  const kill = play(setup({ hands, hp: 10 }), [wild(), c('earth', 10)]);
+  assert.equal(kill.enemyIndex, 1); assert.equal(kill.enemies[0].outcome, 'recruited'); assert.equal(kill.phase, 'chooseNext', '물리쳐도 다음 사람을 고름');
 });
 
 test('동료 카드: 자기 차례에는 내기도 막기도 불가', () => {
@@ -158,17 +203,17 @@ test('동료 카드로 공격 돕기: 숫자는 피해, 효과는 피해 없이 
   const g = setup({ hands, suit: 'fire', deck: many('electric', 2, 3, 4, 5, 6, 7, 8, 9, 10) });
   assert.equal(E.assistOptions(g).length, 3);
   const assists = [{ player: 1, card: 'aid-draw' }, { player: 2, card: 'a-water' }];
-  // 땅5 + 물3 ×1.5 = 9.5 → 10, 합계 8장 뽑기
+  // 땅5 + 물3 ×1.5 = 9.5 → 10, 모두 한 장씩 뽑기
   const p = E.preview(g, ['n-earth-5'], { assists });
   assert.equal(p.damage, 10); assert.equal(p.total, 8); assert.deepEqual(p.active, ['draw']);
   const r = play(g, c('earth', 5), { assists });
-  assert.equal(foe(r).hp, 5); assert.equal(r.deck.length, 1); assert.equal(r.played.length, 3);
+  assert.equal(foe(r).hp, 5); assert.equal(r.deck.length, 5); assert.equal(r.played.length, 3);
   assert.throws(() => play(g, c('earth', 5), { assists: [{ player: 1, card: 'aid-draw' }, { player: 1, card: 'a-fire' }] }), '한 사람이 한 장');
   assert.throws(() => play(g, c('earth', 5), { assists: [{ player: 0, card: 'n-fire-9' }] }));
   assert.throws(() => play(setup({ hands: [[wild()], [ally('fire')]] }), wild(), { assists: [{ player: 1, card: 'a-fire' }] }));
 });
 
-test('동료 카드로 막기 돕기: 숫자는 방어, 방벽과 약화은 반격을 줄임', () => {
+test('동료 카드로 막기 돕기: 숫자는 방어, 방벽은 공격력을 줄임. 연격은 못 씀', () => {
   const start = (extra) => play(setup({ hands: [[c('earth', 2), c('fire', 5)], extra, [], []] }), c('earth', 2)); // 공격 7, 방어 5
   assert.equal(start([]).phase, 'crisis'); assert.equal(start([aid('heal')]).phase, 'crisis'); assert.equal(start([ally('wind', 1)]).phase, 'crisis');
   const help = (card) => {
@@ -178,16 +223,16 @@ test('동료 카드로 막기 돕기: 숫자는 방어, 방벽과 약화은 반�
     return E.apply(g, { type: 'defend', cards: ['n-fire-5'], assists: [{ player: 1, card: card.id }] }).state;
   };
   let r = help(ally('wind', 2)); assert.equal(r.turn, 1); assert.deepEqual(ids(r.discard), ['n-fire-5', 'a-wind']); assert.equal(r.players[1].hand.length, 0);
-  r = help(aid('guard')); assert.equal(E.attackOf(foe(r)), 2, '방벽은 계속 남음');
-  r = help(aid('stun')); assert.equal(E.counterOf(r), 7, '약화은 그 차례만');
+  r = help(aid('guard')); assert.equal(E.attackOf(foe(r)), 4, '방벽은 계속 남음');
+  assert.equal(start([aid('combo')]).phase, 'crisis');
 });
 
-test('막을 때의 회복과 보급: 막은 카드의 합계만큼', () => {
+test('막을 때의 회복은 막은 카드의 합계만큼, 보급은 모두 한 장씩', () => {
   const g = play(setup({ hands: [[c('earth', 2), c('fire', 8)], [aid('draw')], [aid('heal')], []], deck: many('wind', 2, 3, 4), discard: many('water', 3, 4, 5, 6, 7, 8, 9, 10) }), c('earth', 2));
   const p = E.defensePlan(g, ['n-fire-8'], [{ player: 1, card: 'aid-draw' }, { player: 2, card: 'aid-heal' }]);
   assert.equal(p.total, 8); assert.equal(p.heal, 8); assert.equal(p.ok, true);
   const r = E.apply(g, { type: 'defend', cards: ['n-fire-8'], assists: [{ player: 1, card: 'aid-draw' }, { player: 2, card: 'aid-heal' }] }).state;
-  assert.equal(r.players.reduce((n, x) => n + x.hand.length, 0), 8); assert.equal(r.deck.length, 3); assert.deepEqual(ids(r.discard), ['n-fire-8', 'aid-draw', 'aid-heal']);
+  assert.deepEqual(r.players.map((x) => x.hand.length), [1, 1, 1, 1]); assert.equal(r.deck.length, 7); assert.deepEqual(ids(r.discard), ['n-fire-8', 'aid-draw', 'aid-heal']);
 });
 
 test('한 사람은 한 차례에 한 번만 도움 (공격을 도왔으면 막기는 못 도움)', () => {
@@ -262,7 +307,7 @@ test('토큰이 없으면 패배, 마왕을 처치하면 승리', () => {
 test('막다른 상황: 낼 카드가 없고(동료 카드만 있어도) 패스 불가 → 토큰, 없으면 패배', () => {
   for (const last of [[], [ally('fire')]]) for (const tokens of [1, 0]) {
     let g = setup({ hands: [[c('fire', 2)], [c('fire', 3)], [c('fire', 4)], last], tokens, deck: many('wind', 5, 6, 7, 8, 9) });
-    foe(g).shield = 7; g.teamTokens = 0; // 합체 공격이 남아 있으면 막다른 상황이 아님
+    foe(g).shield = 7;
     for (let i = 0; i < 3; i++) g = E.apply(g, { type: 'pass' }).state;
     assert.equal(g.turn, 3);
     if (!tokens) { assert.equal(g.result, 'lose'); continue; }
@@ -308,7 +353,7 @@ test('궁수, 사냥꾼, 대장장이, 음유시인', () => {
   const bard = setup({ hands, jobs: [null, 'bard', null, null] });
   assert.equal(damage(bard, c('water', 6), { assists: [{ player: 1, card: 'a-water' }] }), 15, '9 + (2+2)×1.5');
   const p = E.preview(bard, ['n-water-6'], { assists: [{ player: 1, card: 'aid-guard' }] });
-  assert.equal(p.damage, 9); assert.equal(p.total, 8, '효과 크기만 +2');
+  assert.equal(p.damage, 9); assert.equal(p.counter, 1, '방벽이 두 번: 7 - 6');
 });
 
 test('마법사: 낼 카드의 속성 바꾸기, 적마다 1회', () => {
@@ -377,15 +422,21 @@ test('포섭한 적은 일반 카드로 취급 (대장장이 보너스)', () => 
 
 // ---------- 4단계 ----------
 const join = (g, ...cards) => cards.reduce((x, card, player) => (card ? E.apply(x, { type: 'join', player, card: card.id }).state : x), E.apply(g, { type: 'team' }).state);
+test('합체 공격: 시작한 사람은 그대로, 동료는 절반 (기획 예시)', () => {
+  // 적은 물: 갑 전기 6 → 9, 을 불 8 → 4의 절반 2, 병 물 4 → 2
+  const hands = [[c('electric', 6)], [c('fire', 8)], [c('water', 4)], []];
+  const g = E.apply(join(setup({ hands, suit: 'water', hp: 30 }), hands[0][0], hands[1][0], hands[2][0]), { type: 'strike' }).state;
+  assert.equal(foe(g).hp, 30 - 13);
+});
 test('합체 공격: 모두 골라야 하고, 상성만 계산, 횟수가 줄고, 반격은 지금 차례인 사람', () => {
-  // 적은 불: 물 1.5배, 바람 0.5배. 10*1.5 + 4 + 5*0.5 + 2(동료) = 23.5 → 24
+  // 적은 불: 물 1.5배, 바람 0.5배. 10*1.5 + (4 + 5*0.5 + 2(동료 카드)) / 2 = 19.25 → 20
   const hands = [[c('water', 10), c('earth', 9)], [s('earth', 4, 'guard')], [c('wind', 5)], [ally('earth', 2)]];
   let g = join(setup({ hands, hp: 40, jobs: ['smith', null, 'archer', 'bard'] }), hands[0][0], hands[1][0], hands[2][0]);
   assert.equal(E.teamReady(g), false); assert.throws(() => E.apply(g, { type: 'strike' }));
   g = E.apply(g, { type: 'join', player: 3, card: 'a-earth' }).state;
   assert.equal(E.teamReady(g), true);
   g = E.apply(g, { type: 'strike' }).state;
-  assert.equal(foe(g).hp, 16); assert.equal(foe(g).shield, 0);
+  assert.equal(foe(g).hp, 20); assert.equal(foe(g).shield, 0);
   assert.equal(g.teamTokens, CONFIG.teamAttacks - 1); assert.equal(g.team, null);
   assert.equal(g.phase, 'defend'); assert.equal(g.turn, 0);
   assert.deepEqual(g.players.map((p) => p.hand.length), [1, 0, 0, 0]); assert.equal(g.played.length, 4);
@@ -393,7 +444,7 @@ test('합체 공격: 모두 골라야 하고, 상성만 계산, 횟수가 줄고
 });
 test('합체 공격: 딱 0이면 포섭, 손패가 없거나 낼 카드가 없는 사람은 빼고, 거두기와 그만두기', () => {
   const hands = [[c('earth', 5), ally('earth', 1)], [], [wild(), aid('guard')], [c('electric', 4)]];
-  const g = setup({ hands, hp: 9 });
+  const g = setup({ hands, hp: 7 }); // 5 + 4의 절반
   let t = E.apply(g, { type: 'team' }).state;
   assert.deepEqual(t.team.need, [0, 3]);
   assert.throws(() => E.apply(t, { type: 'join', player: 0, card: 'a-earth' }), /속성/); // 내 차례에는 동료 카드 불가
@@ -404,11 +455,12 @@ test('합체 공격: 딱 0이면 포섭, 손패가 없거나 낼 카드가 없�
   const won = E.apply(t, { type: 'strike' }).state;
   assert.equal(won.enemies[0].outcome, 'recruited'); assert.equal(won.turn, 0); assert.equal(won.enemyIndex, 1);
 });
-test('합체 공격: 횟수가 없거나 낼 사람이 혼자면 불가, 할 수 있으면 막다른 상황이 아님', () => {
+test('합체 공격: 횟수가 없거나, 낼 사람이 혼자거나, 시작할 사람이 낼 카드가 없으면 불가', () => {
   const g = setup({ hands: [[c('earth', 5)], [], [], []] });
   assert.equal(E.canTeam(g), false);
   g.players[1].hand = [c('fire', 3)]; assert.equal(E.canTeam(g), true);
-  g.teamTokens = 0; assert.equal(E.canTeam(g), false); assert.throws(() => E.apply(g, { type: 'team' }));
+  g.players[0].hand = [wild(), ally('fire')]; g.players[2].hand = [c('fire', 4)]; assert.equal(E.canTeam(g), false);
+  g.players[0].hand = [c('earth', 5)]; g.teamTokens = 0; assert.equal(E.canTeam(g), false); assert.throws(() => E.apply(g, { type: 'team' }));
 });
 test('장난꾸러기: 첫 적과 마왕을 빼고 정해진 수만큼, 서로 다르게', () => {
   for (let seed = 0; seed < 100; seed++) {
@@ -454,6 +506,18 @@ test('기기에 보내는 정보: 자기 손패만 있고, 테스트 플레이�
   assert.deepEqual(all.players.map((p) => p.hand), g.players.map((p) => p.hand));
 });
 
+test('보태는 동료 카드는 숫자인지 효과인지만 알림', () => {
+  const S = require('../js/sync.js');
+  const g = setup({ hands: [[c('fire', 5)], [ally('water', 3)], [aid('guard')], []] });
+  const offers = E.assistOptions(g);
+  const pub = JSON.parse(JSON.stringify(S.publicView(g, { offers })));
+  assert.deepEqual(pub.offers, [{ player: 1, type: 'number' }, { player: 2, type: 'effect' }]);
+  const view = (seat) => S.clientState(pub, S.privateView(g, [seat], offers));
+  assert.deepEqual(view(0).offers.map((o) => o.id), [null, null]);
+  assert.ok(view(0).players[1].hand.every((x) => x.kind === 'hidden'));
+  assert.deepEqual(view(1).offers.map((o) => o.id), ['a-water', null], '보탠 본인만 자기 카드를 안다');
+});
+
 test('인원은 3~5명만', () => {
   assert.deepEqual(Object.keys(CONFIG.players), ['3', '4', '5']);
   assert.throws(() => E.createGame(CONFIG, { players: 1 }));
@@ -463,7 +527,7 @@ test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘�
   let seed = 12345;
   const r = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   const any = (list) => list[Math.floor(r() * list.length)];
-  let helped = 0; let struck = 0;
+  let helped = 0; let struck = 0; let taunted = 0; let combos = 0;
   for (let i = 0; i < 3000; i++) {
     const n = [3, 4, 5][i % 3];
     let g = E.createGame(CONFIG, { players: n, seed: i });
@@ -490,7 +554,8 @@ test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘�
             alchemist: { type: 'brew', card: card.id }, shaman: { type: 'hex', suit: any(suits.filter((x) => x !== E.enemyOf(g).suit)) },
             mage: first && { type: 'play', cards: [first.id], ...(first.kind === 'skill' ? {} : { suit: any(suits) }) } }[job];
         } else if (first && (r() < 0.9 || !E.canPass(g))) {
-          const same = first.kind === 'skill' ? [first] : own.filter((x) => x.kind !== 'skill' && x.value === first.value);
+          const star = own.find((x) => x.kind === 'skill');
+          const same = first.kind === 'skill' ? [first] : own.filter((x) => x.kind !== 'skill' && x.value === first.value).concat(star && r() < 0.5 ? [star] : []);
           const helpers = first.kind === 'skill' ? [] : E.assistOptions(g).filter((h, k, l) => l.findIndex((q) => q.player === h.player) === k && r() < 0.6);
           a = { type: 'play', cards: ids(same), assists: helpers.map((h) => ({ player: h.player, card: h.card.id })) };
         } else a = { type: 'pass' };
@@ -504,11 +569,12 @@ test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘�
         assert.ok(assists, '막을 수 있다고 했으면 방법이 있어야 함');
         if (assists.length) helped++;
         a = { type: 'defend', cards: chosen, assists };
-      } else if (g.phase === 'chooseNext') a = { type: 'chooseNext', player: Math.floor(r() * n) };
+      } else if (g.phase === 'chooseNext' || g.phase === 'taunt') { a = { type: g.phase, player: Math.floor(r() * n) }; if (g.phase === 'taunt') taunted++; }
       else if (g.phase === 'scout') a = { type: 'arrange', order: ids(E.scouted(g)).reverse() };
       else a = { type: 'revive' };
       const before = i % 50 === 0 ? JSON.stringify(g) : null;
       const next = E.apply(g, a).state;
+      if (next.combo) combos++;
       if (before) assert.equal(JSON.stringify(g), before);
       g = next;
       const all = [...g.deck, ...g.discard, ...g.played, ...g.players.flatMap((p) => p.hand)];
@@ -517,6 +583,6 @@ test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘�
       g.players.forEach((p) => assert.ok(p.hand.length <= g.rules.handLimit));
     }
   }
-  assert.ok(struck > 1000);
+  assert.ok(struck > 1000); assert.ok(taunted > 500); assert.ok(combos > 500);
   assert.ok(helped > 50, `동료가 막기를 도운 횟수 ${helped}`);
 });

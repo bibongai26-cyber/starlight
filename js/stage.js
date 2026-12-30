@@ -26,6 +26,7 @@
   }
 
   // 방금 낸 카드: 작은 카드 그림으로만 보여 준다
+  const hidden = { number: '숫자', effect: '효과' }; // 보태는 중인 동료 카드는 종류만
   function mini(card, suit) {
     if (card.kind === 'skill') return `<span class="mini skill">${icon(card.skill)}</span>`;
     if (card.kind === 'ally') return `<span class="mini ally ${card.suit ? `suit-${card.suit}` : ''}">${card.suit ? card.value : ''}${icon(card.effect || card.suit)}</span>`;
@@ -48,17 +49,18 @@
       const ready = state.team && S.teamDone(state).includes(i);
       return `<li class="${i === state.turn && state.phase !== 'over' ? 'now' : ''} ${online[i] ? '' : 'off'}">
         ${ready ? `<span class="offer"><span class="mini back">${icon('team')}</span></span>` : ''}
-        ${offer ? `<span class="offer">${mini(offer.card)}</span>` : ''}${icon(p.job)}<b>${root.SE_ESC(p.name)}</b><small>${online[i] ? `${icon('deck')}${p.hand.length}` : '연결 끊김'}</small></li>`;
+        ${offer ? `<span class="offer"><span class="mini back">${hidden[offer.type]}</span></span>` : ''}${icon(p.job)}<b>${root.SE_ESC(p.name)}</b><small>${online[i] ? `${icon('deck')}${p.hand.length}` : '연결 끊김'}</small></li>`;
     }).join('')}</ul>`;
   }
   // 큰 화면: 지금 무엇을 기다리는지
   function banner(view) {
-    const { state, needHelp } = view;
+    const { state, needHelp, short } = view;
     const name = root.SE_ESC(state.players[state.turn].name);
     const text = {
-      play: `${name}의 차례`,
+      play: state.combo ? `${name}의 연격! 한 번 더` : `${name}의 차례`,
       team: '합체 공격! 한 장씩 고르기',
-      defend: needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : '반격이 온다!',
+      defend: short ? '<span class="bad">아직 모자라다!</span>' : needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : state.back === null ? '반격이 온다!' : `${name}, 대신 막아라!`,
+      taunt: '도발! 반격을 누가 받을까?',
       chooseNext: '다음은 누구?', scout: `${name} 정찰 중`,
       crisis: '<span class="bad">막을 수 없다!</span>',
       over: state.result === 'win' ? '원정 성공' : '원정 실패',
@@ -101,6 +103,7 @@
         <button type="button" data-do="menu" aria-label="메뉴">${icon('menu')}</button>
         ${route(state)}
         <button type="button" data-do="undo" aria-label="되돌리기" ${view.canUndo ? '' : 'disabled'}>${icon('undo')}</button>
+        ${root.SE_FULL()}
       </header>
       <div class="scene">
         ${view.big ? banner(view) : ''}
@@ -132,7 +135,7 @@
           </div>
         </div>
         <div class="last">${lastPlay(last)}</div>
-      </div>`;
+      </div>${view.pause || ''}`;
     el.querySelector('#monster').append(foe(enemy.tier, enemy.art));
   }
 

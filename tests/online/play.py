@@ -2,7 +2,7 @@
 # python3 play.py 4        3, 4, 5명
 # python3 play.py test4    테스트 플레이: 손패 기기 한 대로 4명 규칙
 import os
-import sys, json, random
+import sys, json, random, time
 from playwright.sync_api import sync_playwright
 OUT=os.environ.get('SHOTS','/tmp/starlight-shots/'); os.makedirs(OUT,exist_ok=True); URL='http://localhost:8123/starlight/'
 TEST=sys.argv[1].startswith('test'); N=int(sys.argv[1].replace('test','')); TAG=sys.argv[2] if len(sys.argv)>2 else sys.argv[1]; SHOTS='noshot' not in sys.argv
@@ -22,17 +22,17 @@ PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=
  if(s.phase==='team'){if(!s.team.need.includes(viewer)||s.team.cards[viewer])return null;const l=s.players[viewer].hand.filter(x=>E.teamCard(s,viewer,x));if(mine&&Math.random()<.1)return{do:'cancel'};return{join:l[Math.floor(Math.random()*l.length)].id}}
  if(mine&&btn('team')&&Math.random()<.35)return{do:'team'};
  if(!mine){ if(!['play','defend'].includes(s.phase)||s.assisted.includes(viewer)||offers.some(o=>o.player===viewer))return null;
-   const a=s.players[viewer].hand.filter(x=>x.kind==='ally');return a.length&&(c.needHelp||Math.random()<.25)?{offer:a[0].id}:null}
+   const a=s.players[viewer].hand.filter(x=>E.assistCard(s,x));return a.length&&(c.needHelp||Math.random()<.25)?{offer:a[0].id}:null}
  if(c.all&&['play','defend'].includes(s.phase)){const free=E.assistOptions(s).filter(o=>!offers.some(q=>q.player===o.player));if(free.length&&(c.needHelp||Math.random()<.2))return{assist:free[0].card.id,tab:free[0].player}}
  const h=s.players[viewer].hand,own=h.filter(E.usable),subs=[[]];for(const x of own){for(const y of subs.slice())subs.push([...y,x])}
- const as=offers.map(o=>({player:o.player,card:o.card.id}));
  if(s.phase==='chooseNext')return{next:(viewer+1)%s.players.length};
+ if(s.phase==='taunt')return{taunt:Math.floor(Math.random()*s.players.length)};
  if(s.phase==='crisis')return{do:'revive'};
  if(s.phase==='scout')return{cards:E.scouted(s).map(x=>x.id).reverse(),do:'arrange'};
- if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id),as);if(d.ok&&(!b||E.sum(x)<b.v))b={v:E.sum(x),x}}return b?{cards:b.x.map(q=>q.id),do:'defend'}:{wait:'help'}}
+ if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id));if(d.ok&&(!b||E.sum(x)<b.v))b={v:E.sum(x),x}}if(b)return{cards:b.x.map(q=>q.id),do:'defend'};return offers.length&&!c.short?{cards:own.map(q=>q.id),do:'defend',blind:1}:{wait:c.short?'short':'help'}}
  const job=s.players[viewer].job;if(E.canUseAbility(s)&&['scout','gambler'].includes(job)&&Math.random()<.5)return{do:'ability'};
- let b=null;for(const x of subs){if(!x.length||E.playError(s,x))continue;const p=E.preview(s,x.map(q=>q.id),{assists:x[0].kind==='skill'?[]:as});const left=E.guardValue(h.filter(q=>!x.includes(q)))+E.defenseBonus(s,s.turn);
-   let v=p.skill?(left<E.attackOf(E.enemyOf(s))?12:2):Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.active.includes('draw')?p.total*1.5:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
+ let b=null;for(const x of subs){if(!x.length||E.playError(s,x))continue;const p=E.preview(s,x.map(q=>q.id));if(p.damage===undefined)Object.assign(p,{damage:0,active:[],times:{},heal:0,counter:0});const left=E.guardValue(h.filter(q=>!x.includes(q)))+E.defenseBonus(s,s.turn);
+   let v=(p.skill?(left<E.attackOf(E.enemyOf(s))?12:-3):0)+Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.times.draw||0)*6+(p.times.combo?3:0)+(p.times.taunt?3:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&!p.skill&&!p.times.combo&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
  return b?{cards:b.x.map(q=>q.id),do:'play'}:{do:'pass'}}'''
 PEER="globalThis.SE_PEER={host:'127.0.0.1',port:9000,path:'/',secure:false};"
 HOOK=PEER+"(()=>{let r;Object.defineProperty(globalThis,'SE_HAND',{configurable:true,get:()=>r,set:x=>{const f=x.render;x.render=(el,v)=>{window.__v=v;f(el,v)};r=x}});let y;Object.defineProperty(globalThis,'SE_SYNC',{configurable:true,get:()=>y,set:x=>{const f=x.clientState;x.clientState=(a,b)=>{window.__raw={pub:a,priv:b};return f(a,b)};y=x}})})()"
@@ -63,6 +63,7 @@ with sync_playwright() as p:
         raw=g.evaluate('__raw'); pub=raw['pub']; seats=raw['priv']['seats']
         assert 'seed' not in pub and 'rng' not in pub and isinstance(pub['deck'],int), 'leak'
         assert all('hand' not in q for q in pub['players']); assert all('suit' not in e for e in pub['enemies'][pub['enemyIndex']+1:]), 'enemy leak'
+        assert all(set(o)=={'player','type'} for o in pub['offers']), '동료 카드가 보임'
         assert len(seats)==(N if TEST else 1) and set(raw['priv']['hands'])=={str(x) for x in seats}, '남의 손패'
     assert len(phones[0].evaluate('__v.state.players'))==N
     seen=set(); steps=0; stats={}; tested=False
@@ -83,7 +84,7 @@ with sync_playwright() as p:
             a=g.evaluate(PICK)
             if not a: continue
             if 'over' in a: done=a['over']; break
-            if 'wait' in a: shot('help',allp); stats['도움 기다림']=stats.get('도움 기다림',0)+1; continue
+            if 'wait' in a: shot(a['wait'],allp); k='도움 기다림' if a['wait']=='help' else '모자람'; stats[k]=stats.get(k,0)+1; continue
             steps+=1; moved=True
             if 'offer' in a:
                 g.click(f'#hand [data-card="{a["offer"]}"]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
@@ -94,11 +95,15 @@ with sync_playwright() as p:
             if 'assist' in a:
                 assert g.locator('#hand .assists button').count()==0, '내 차례에 동료 카드 버튼'
                 g.click(f'#hand [data-tab="{a["tab"]}"]'); g.click(f'#hand [data-card="{a["assist"]}"]'); g.wait_for_timeout(60); shot('tab',allp); g.click('#hand [data-do=follow]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
-            if 'next' in a: shot('choose',[allp[0],allp[i+1]]); g.click(f'#hand [data-next="{a["next"]}"]')
+            if 'next' in a: shot('choose',[allp[0],allp[i+1]]); g.click(f'#hand [data-next="{a["next"]}"]'); stats['별빛']=stats.get('별빛',0)+1
+            elif 'taunt' in a: shot('taunt',[allp[0],allp[i+1]]); g.click(f'#hand [data-taunt="{a["taunt"]}"]'); stats['도발']=stats.get('도발',0)+1; g.wait_for_timeout(80); shot('taunted',allp)
             else:
-                rev=g.evaluate('__v.rev||0')
-                for c in a.get('cards',[]): 
+                if g.evaluate('!!__v.state.combo') and a['do']!='ability': stats['연격']=stats.get('연격',0)+1; shot('combo',allp)
+                on=set(g.evaluate("[...document.querySelectorAll('#hand [data-card][aria-pressed=true]')].map(b=>b.dataset.card)")); want=a.get('cards',[])
+                for c in [x for x in on if x not in want]+[x for x in want if x not in on]:
                     if g.locator(f'#hand [data-card="{c}"]').count(): g.click(f'#hand [data-card="{c}"]')
+                if a.get('blind'): shot('blind',allp)
+                if any('skill' in c for c in want) and len(want)>1: shot('star',[allp[0],allp[i+1]]); stats['별빛+카드']=stats.get('별빛+카드',0)+1
                 if a['do'] in('play','defend') and a.get('cards'): shot(a['do'],[allp[0],allp[i+1]])
                 b2=g.locator(f'#hand [data-do={a["do"]}]')
                 if b2.count() and b2.is_enabled(): b2.click(); stats[a['do']]=stats.get(a['do'],0)+1
@@ -110,11 +115,18 @@ with sync_playwright() as p:
             tested=True
             before=host.inner_text('.foe'); host.reload(); host.wait_for_selector('.foe'); assert host.inner_text('.foe')==before,'큰 화면 새로고침'
             host.wait_for_function("!document.querySelector('.plates .off')",timeout=20000); print('큰 화면 새로고침 뒤 기기들이 스스로 다시 이어짐')
-            g=phones[0]; h0=g.inner_text('#hand .cards'); g.reload(); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); g.wait_for_timeout(200)
+            # 스스로 나가기: 묻는 창 → 계속하기 → 다시 나가기 → 모두 멈춤 → 첫 화면에서 바로 돌아오기
+            g=phones[0]; h0=g.inner_text('#hand .cards'); leave=lambda: (g.click('#hand [data-do=menu]'), g.click('#dialog [data-do=player-leave]'), g.wait_for_selector('#dialog [data-do=leave-now]'))
+            leave(); shot('ask',[(order[0],g)]); g.click('#dialog [data-do=close]'); assert g.locator('#hand').is_visible() and not host.locator('.pause').count(),'계속하기'
+            g.go_back(); g.wait_for_selector('#dialog [data-do=leave-now]'); print('뒤로 가기도 물어봄'); g.click('#dialog [data-do=leave-now]'); t0=time.time(); host.wait_for_selector('.pause',timeout=3000); print('나간 뒤 멈추기까지 %.2f초'%(time.time()-t0))
+            shot('pause',allp)
+            if not TEST: assert '멈춤' in phones[1].inner_text('#hand .prompt') and not phones[1].locator('#hand .actions button').count(),'다른 기기도 멈춤'
+            g.click('[data-do=player-resume]'); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); host.wait_for_selector('.pause',state='detached',timeout=3000); assert g.inner_text('#hand .cards')==h0; print('첫 화면에서 돌아와 같은 손패로 계속')
+            g.reload(); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); g.wait_for_timeout(200)
             print('새로고침 뒤 이어가기: 큰 화면 OK, 손패', g.inner_text('#hand .cards')==h0)
             if not TEST:
                 # 기기 교체: 마지막 사람의 기기가 꺼지고 다른 기기가 이어받음
-                old=phones[-1]; hold=old.inner_text('#hand .cards'); old.context.close(); host.wait_for_selector('.plates .off'); shot('offline',[('host',host)])
+                old=phones[-1]; hold=old.inner_text('#hand .cards'); old.context.close(); t0=time.time(); host.wait_for_selector('.pause'); print('창이 닫힌 뒤 멈추기까지 %.1f초'%(time.time()-t0))
                 c=b.new_context(**DEV[order[-1]]); g=c.new_page(); g.on('pageerror',lambda e:errs.append('new '+str(e)))
                 g.add_init_script(HOOK)
                 g.goto(URL+f'?room={code}'); g.fill('[name=name]','새기기'); g.click('text=참가'); g.wait_for_selector('[data-claim]'); g.screenshot(path=OUT+f'{TAG}-claim.png'); g.click('[data-claim]'); g.wait_for_selector('#dialog[open]'); g.click('#dialog [data-do=close]'); g.wait_for_timeout(200)
@@ -127,7 +139,7 @@ with sync_playwright() as p:
     if done:
         phones[-1].click('#hand [data-do=again]'); phones[0].wait_for_selector('#dialog[open]'); print('손패에서 새 게임 OK, 큰 화면 창 닫힘', not host.evaluate("document.getElementById('dialog').open"))
         phones[0].click('#dialog [data-do=close]')
-    host.click('#stage [data-do=menu]'); host.click('#dialog [data-do=host-close]'); host.wait_for_selector('[data-do=host-new]'); host.wait_for_timeout(300)
+    host.click('#stage [data-do=menu]'); host.click('#dialog [data-do=host-close]'); host.click('#dialog [data-do=close-now]'); host.wait_for_selector('[data-do=host-new]'); host.wait_for_timeout(300)
     phones[0].wait_for_timeout(200); print('방 닫은 뒤 손패:', phones[0].inner_text('body')[:60].replace('\n',' / '))
     g=phones[0]; g.goto(URL+f'?room={code}'); g.click('text=참가'); g.wait_for_selector('#notice:not([hidden])',timeout=20000); print('없는 방:',g.inner_text('#notice'))
     b.close()

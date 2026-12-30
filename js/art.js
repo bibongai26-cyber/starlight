@@ -6,6 +6,8 @@
   // 버튼에만 쓰는 단순한 선 그림
   const LINE = {
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+    full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    unfull: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
     undo: '<path d="M8.5 4L4 8.5 8.5 13M4.5 8.5H14a5.5 5.5 0 0 1 0 11H8"/>',
   };
 

@@ -6,7 +6,7 @@
   const S = root.SE_SYNC;
   const U = root.SE_UI;
   const { $, esc, store } = U;
-  const SAVE_KEY = 'starlight/host/v3';
+  const SAVE_KEY = 'starlight/host/v4';
 
   let net = null;       // 열어 둔 방 (net.js)
   let room = null;      // 방 번호
@@ -18,6 +18,8 @@
   let kicked = [];      // 방장이 내보낸 uid
   let offers = [];      // 보태겠다고 내놓은 동료 카드 [{ player, card }]
   let rev = 0;          // 보낼 때마다 1씩 커지는 번호. 손패 기기가 옛 화면을 보고 누른 행동을 걸러낸다
+  let paused = false;   // 누군가 나가서 멈춘 상태
+  let short = false;    // 방금 막기가 모자랐음
   let g = null;         // 진행 중인 판 { id, state, history, log, elapsed, last, lastPlay }
 
   const saved = () => { const s = store.get(SAVE_KEY); return s && Date.now() - s.time < 12 * 3600e3 && (!s.g || s.g.state.schema === E.SCHEMA) ? s : null; };
@@ -47,6 +49,8 @@
 
   // ---------- 자리 ----------
   const nameOf = (uid, i) => (!test && uid && members[uid] && members[uid].name) || `${i + 1}번`;
+  /** 진행 중인데 연결이 없는 자리. 하나라도 있으면 게임이 멈춘다 */
+  const away = () => (g && g.state.phase !== 'over' ? seats.map((_, i) => i).filter((i) => !isOnline(i)) : []);
   const isOnline = (i) => !!(seats[i] && members[seats[i]] && members[seats[i]].online);
 
   function onMembers(next) {
@@ -75,7 +79,7 @@
   function startGame() {
     const state = E.createGame(CONFIG, { players: count, names });
     g = { id: Math.random().toString(36).slice(2, 10), state, history: [], log: [U.openingLine(state)], elapsed: 0, last: Date.now(), lastPlay: null };
-    offers = [];
+    offers = []; short = false; paused = false;
     U.closeDialog(); save(); refresh();
   }
 
@@ -83,14 +87,16 @@
     const seat = seats[a.seat] === uid ? a.seat : -1;
     if (!g || seat < 0) return;
     if (a.type === 'again') { if (g.state.phase === 'over') startGame(); return; }
+    if (away().length) { refresh(); return; } // 멈춘 동안에는 아무것도 할 수 없다
     if (a.type === 'offer') { offer(seat, a.card); return; }
     if (a.type === 'join') { act({ type: 'join', player: seat, card: a.card }); return; } // 여럿이 동시에 누르므로 번호는 보지 않는다
     if (a.type === 'strike' || a.type === 'caught') return; // 큰 화면만 할 수 있는 일
     // 옛 화면을 보고 누른 것이면 새 상태만 다시 보낸다 (그사이 동료가 카드를 보탰거나 거둔 경우 등)
     if (seat !== g.state.turn || a.rev !== rev) { refresh(); return; }
     const { rev: _, seat: __, ...action } = a;
-    const skill = action.type === 'play' && (g.state.players[seat].hand.find((c) => c.id === (action.cards || [])[0]) || {}).kind === 'skill';
-    if ((action.type === 'play' && !skill) || action.type === 'defend') action.assists = offers.map((o) => ({ player: o.player, card: o.card.id }));
+    U.addAssists(g.state, action, offers);
+    // 동료 카드의 숫자는 비밀이라, 모자란지는 막아 봐야 안다
+    if (action.type === 'defend' && !U.canBlock(g.state, action)) { short = true; refresh(); return; }
     act(action);
   }
 
@@ -98,6 +104,7 @@
     const rest = offers.filter((o) => o.player !== seat);
     const mine = id && E.assistOptions(g.state).find((h) => h.player === seat && h.card.id === id);
     offers = mine ? [...rest, mine] : rest;
+    short = false;
     refresh();
   }
 
@@ -111,6 +118,7 @@
     if (now - g.last < 300000) g.elapsed += (now - g.last) / 1000;
     g.last = now;
     g.state = result.state;
+    short = false;
     if (result.events.some((e) => e.type !== 'team')) g.log = [...g.log, U.logLine(g.state, action, result.events)];
     g.lastPlay = U.lastPlayOf(result.events, g.lastPlay);
     save(); refresh();
@@ -123,30 +131,39 @@
     const prev = g && g.history.pop();
     if (!prev) return;
     Object.assign(g, prev, { last: Date.now() });
-    offers = [];
+    offers = []; short = false;
     U.closeDialog(); save(); refresh();
   }
 
   // ---------- 보내고 그리기 ----------
   function refresh() {
     rev++;
-    count3.watch(!!g && E.teamReady(g.state));
+    const gone = away();
+    if (g && gone.length > 0 !== paused) { // 멈춘 시간은 플레이 시간에서 뺀다
+      paused = !paused;
+      const now = Date.now();
+      if (paused && now - g.last < 300000) g.elapsed += (now - g.last) / 1000;
+      g.last = now;
+    }
+    count3.watch(!!g && !paused && E.teamReady(g.state));
     if (g) {
       // 상황이 바뀌어 더는 보탤 수 없게 된 카드는 내려놓는다
       const ok = E.assistOptions(g.state);
       offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
     }
     const pub = g
-      ? S.publicView(g.state, { rev, test, game: g.id, count: count3.word(), offers, open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
+      ? S.publicView(g.state, { rev, test, game: g.id, count: count3.word(), offers, short, paused: waitingFor(gone), open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
       : { rev, lobby: true, test, count, names, open: seats.map((_, i) => i).filter((i) => !seats[i]) };
     const hands = {};
     for (const uid of Object.keys(members)) {
       const mine = seats.map((_, i) => i).filter((i) => seats[i] === uid);
-      hands[uid] = !mine.length ? null : g ? S.privateView(g.state, mine) : { seats: mine };
+      hands[uid] = !mine.length ? null : g ? S.privateView(g.state, mine, offers) : { seats: mine };
     }
     net.publish(pub, hands);
     draw();
   }
+  // 멈췄을 때 기다리는 사람 이름
+  const waitingFor = (gone) => (test && gone.length ? ['손패 기기'] : gone.map((i) => names[i]));
 
   const joinUrl = () => `${location.origin}${location.pathname}?room=${room}`;
   function qr(text) {
@@ -158,12 +175,18 @@
     return `<svg class="qr" viewBox="-3 -3 ${n + 6} ${n + 6}" role="img" aria-label="참가 QR 코드"><rect x="-3" y="-3" width="${n + 6}" height="${n + 6}" fill="#fff"/><path d="${d}" fill="#111"/></svg>`;
   }
 
+  // 누가 나가면: 돌아오는 방법을 큰 화면에 보여 준다
+  const pauseHtml = () => `<div class="pause" role="alert"><div>
+      <h2>잠깐 멈춤</h2><p><b>${waitingFor(away()).map(esc).join(', ')}</b> 기다리는 중</p>
+      <div class="lobby-join">${qr(joinUrl())}<div><p>QR을 찍거나<br>방 번호로 돌아오기</p><strong>${room}</strong></div></div></div></div>`;
+
   function draw() {
     if (g) {
       root.SE_MAIN.game('stage');
       root.SE_STAGE.render($('stage'), {
-        state: g.state, config: CONFIG, plan: null, last: g.lastPlay, canUndo: g.history.length > 0, big: true, count: count3.word(),
-        offers, online: seats.map((_, i) => isOnline(i)), needHelp: S.needHelp(g.state),
+        state: g.state, config: CONFIG, plan: null, last: g.lastPlay, canUndo: g.history.length > 0 && !paused, big: true, count: count3.word(), short,
+        pause: paused ? pauseHtml() : '',
+        offers: S.hideOffers(offers), online: seats.map((_, i) => isOnline(i)), needHelp: S.needHelp(g.state),
       });
       return;
     }
@@ -193,16 +216,20 @@
     net = null; g = null; room = null;
     root.SE_MAIN.home();
   }
+  const askClose = () => (g || Object.keys(members).length ? U.ask('방을 닫을까요?', '모두 게임에서 나가고, 하던 판은 사라져요.', 'close-now', '방 닫기') : close());
+  const askNew = () => (g && g.state.phase !== 'over' ? U.ask('새 게임을 할까요?', '하던 판은 사라져요.', 'start-now', '새 게임') : startGame());
 
   root.SE_HOST = {
     create, resume, saved,
     kick: (i) => { const uid = seats[i]; if (uid) { kicked.push(uid); seats[i] = null; } onMembers(members); },
     command: {
       'host-start': startGame,
-      'host-close': close,
+      'host-close': askClose,
+      'close-now': close,
+      'start-now': startGame,
       undo,
-      caught: () => act({ type: 'caught' }),
-      again: startGame,
+      caught: () => { if (!paused) act({ type: 'caught' }); },
+      again: askNew,
       menu: () => U.openDialog(`<h2>메뉴</h2><p class="room-code">방 번호 <b>${room}</b></p>
         <button type="button" class="side" data-do="rules">규칙</button>
         <button type="button" class="side" data-do="jobs">직업</button>
@@ -212,6 +239,7 @@
       jobs: () => U.showJobs(g.state.players),
       log: () => U.showLog(g.log),
     },
+    askLeave: askClose,
     isOver: () => g && g.state.phase === 'over',
   };
 })(globalThis);

@@ -1,6 +1,7 @@
 /* 별빛 원정대 - 화면 공통 도구: 글자 처리, 저장, 창(규칙·직업·기록·결과), 기록 문장 */
 (function (root) {
   const CONFIG = root.SE_CONFIG;
+  const E = root.SE_ENGINE;
   const { icon } = root.SE_ART;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,7 +41,9 @@
       case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로.` : '';
       case 'draw': return e.draws.length ? `카드 ${e.draws.length}장을 뽑았다.` : '';
       case 'shield': return `적 공격력 ${e.attack}.`;
-      case 'stun': return '적의 반격이 약해졌다.';
+      case 'combo': return '연격! 한 번 더.';
+      case 'stop': return `${who} 그만 냈다.`;
+      case 'taunt': return `도발! ${name(e.player)} 쪽으로 반격이 온다.`;
       case 'damage': return `피해 <b>${e.amount}</b>.`;
       case 'recruited': return `<b>${esc(e.enemy)}</b> 포섭!`;
       case 'defeated': return `<b>${esc(e.enemy)}</b> 처치!`;
@@ -92,6 +95,17 @@
     };
   }
 
+  // 동료들이 보탠 카드를 내기와 막기에 붙인다. 스킬 카드만 낼 때는 안 붙는다
+  function addAssists(state, action, offers) {
+    const { hand } = state.players[state.turn];
+    const solo = action.type === 'play' && (action.cards || []).every((id) => { const c = hand.find((x) => x.id === id); return !c || E.isSkill(c); });
+    if ((action.type === 'play' && !solo) || action.type === 'defend') action.assists = offers.map((o) => ({ player: o.player, card: o.card.id }));
+  }
+  /** 이대로 막을 수 있는지 */
+  function canBlock(state, action) {
+    try { return E.defensePlan(state, action.cards, action.assists).ok; } catch { return true; } // 잘못 고른 카드는 엔진이 거절한다
+  }
+
   /** 한 기기로 여러 손패를 볼 때: 합체 공격 카드를 아직 안 고른 다음 사람 */
   const nextPicker = (state, from) => {
     const left = state.team.need.filter((i) => !state.team.cards[i]);
@@ -106,11 +120,15 @@
     d.scrollTop = 0;
   }
   const closeDialog = () => { if ($('dialog').open) $('dialog').close(); };
+  /** 정말 할지 물어보기. 그만두는 쪽이 큰 버튼 */
+  const ask = (title, text, command, label) => openDialog(`<h2>${title}</h2><p>${text}</p>
+      <button type="button" class="main" data-do="close">계속하기</button><button type="button" class="side" data-do="${command}">${label}</button>`);
   const closeButton = (text) => `<button type="button" class="main" data-do="close">${text || '닫기'}</button>`;
 
+  const TALK = '내 카드의 숫자와 효과만 비밀. 나머지는 다 말해도 된다!';
   const jobRow = (p) => `<li>${icon(p.job)}<div><b>${esc(p.name)}</b> ${CONFIG.jobs[p.job].name}<p>${CONFIG.jobs[p.job].text}</p></div></li>`;
   function showJobs(players, starting) {
-    openDialog(`<h2>${starting ? '우리 원정대' : '직업'}</h2><ul class="jobs">${players.map(jobRow).join('')}</ul>${closeButton(starting ? '출발!' : '닫기')}`);
+    openDialog(`<h2>${starting ? '우리 원정대' : '직업'}</h2><ul class="jobs">${players.map(jobRow).join('')}</ul>${starting ? `<p class="fine talk">${icon('talk')}${TALK}</p>` : ''}${closeButton(starting ? '출발!' : '닫기')}`);
   }
   function showLog(log) {
     openDialog(`<h2>기록</h2><ol class="log">${log.map((l) => `<li>${l.lines.join(' ')}</li>`).reverse().join('')}</ol>${closeButton()}`);
@@ -149,8 +167,8 @@
       </ul>
       <h3>왁자지껄</h3>
       <ul class="guide">
-        ${row('talk', '의논하기', '말은 마음껏, 숫자만 금지! 비유로 힌트 주기')}
-        ${row('team', '합체 공격', `한 판에 ${CONFIG.teamAttacks}번. 자기 차례에 시작하면 모두 속성 카드 1장씩 골라 “하나, 둘, 셋!”에 함께 낸다. 상성만 계산하고, 반격은 차례인 사람이 받는다`)}
+        ${row('talk', '말하기', '내 카드의 정확한 숫자와 효과 이름만 비밀. 속성, 카드 종류, 장수, 작전은 물론 “좀 세!” 같은 힌트도 괜찮다')}
+        ${row('team', '합체 공격', `한 판에 ${CONFIG.teamAttacks}번. 자기 차례에 시작하면 모두 속성 카드 1장씩 골라 “하나, 둘, 셋!”에 함께 낸다. 동료들의 피해는 절반. 상성만 계산하고, 반격은 차례인 사람이 받는다`)}
       </ul>
       <h3>장난꾸러기</h3>
       <p class="fine">적 ${CONFIG.pranks.count}명에게 숨어 있다. 그 적을 물리치면 사라진다. 말 규칙을 어기면 큰 화면의 “들켰다!”를 눌러 적 공격력 +1</p>
@@ -160,12 +178,12 @@
       <ul class="guide">
         ${row('fire', '일반', '속성과 숫자만 있는 카드', 'paper')}
         ${row('heal', '특수', '속성과 숫자에 추가 효과가 하나 더', 'suit-fire')}
-        ${row('ally', '동료', '다른 사람이 낼 때나 막을 때, 한 사람이 한 차례에 1장. 숫자 1~3, 또는 피해 없는 효과', 'ally')}
+        ${row('ally', '동료', '다른 사람이 낼 때나 막을 때, 한 사람이 한 차례에 1장. 숫자 1~3, 또는 피해 없는 효과. 쓰기 전까지는 숫자인지 효과인지만 보인다', 'ally')}
         ${row('wild', `스킬: ${CONFIG.skills.wild.name}`, CONFIG.skills.wild.text, 'skill')}
       </ul>
       <h3>추가 효과</h3>
       <ul class="guide">${Object.entries(CONFIG.effects).map(([id, e]) => row(id, e.name, e.text)).join('')}</ul>
-      <p class="fine">크기는 함께 낸 카드의 합계. 막을 때는 막은 카드의 합계.</p>
+      <p class="fine">효과 카드 1장마다 한 번씩 일어난다.</p>
       ${closeButton()}
       <p class="fine">아이콘: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0)</p>`);
   }
@@ -177,6 +195,13 @@
   }
   document.addEventListener('visibilitychange', () => { if (lock) keepAwake(); });
 
+  // 전체화면: 지원하지 않는 기기(아이폰)에는 버튼이 없다
+  root.SE_FULL = () => (document.fullscreenEnabled ? `<button type="button" class="fs" data-do="fullscreen" aria-label="전체화면">${icon('full')}${icon('unfull')}</button>` : '');
+  function toggleFull() {
+    const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (p) p.catch(() => {});
+  }
+
   root.SE_ESC = esc;
-  root.SE_UI = { $, esc, josa, store, quiet, countdown, nextPicker, logLine, lastPlayOf, openingLine, openDialog, closeDialog, closeButton, showJobs, showLog, showRules, resultHtml, keepAwake };
+  root.SE_UI = { $, esc, josa, store, quiet, countdown, nextPicker, logLine, lastPlayOf, openingLine, openDialog, closeDialog, closeButton, showJobs, showLog, showRules, resultHtml, keepAwake, addAssists, canBlock, ask, toggleFull };
 })(globalThis);

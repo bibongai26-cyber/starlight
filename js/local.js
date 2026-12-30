@@ -6,7 +6,7 @@
   const S = root.SE_SYNC;
   const U = root.SE_UI;
   const { $, esc, store } = U;
-  const SAVE_KEY = 'starlight/local/v5';
+  const SAVE_KEY = 'starlight/local/v6';
   const PREF_KEY = 'starlight/setup';
 
   let state = null;
@@ -18,6 +18,7 @@
   let fresh = [];
   let lastPlay = null;
   let offers = [];    // 보태겠다고 내놓은 동료 카드 [{ player, card }]
+  let short = false;  // 방금 막기가 모자랐음
   let ctl = null;
   const count3 = U.countdown(() => draw(), () => act({ type: 'strike' })); // 합체 공격: 하나, 둘, 셋!
 
@@ -72,12 +73,13 @@
   function offer(id, player) {
     const mine = id && E.assistOptions(state).find((h) => h.player === player && h.card.id === id);
     offers = [...offers.filter((o) => o.player !== player), ...(mine ? [mine] : [])];
+    short = false;
     draw();
   }
 
   function act(action) {
-    const skill = action.type === 'play' && (state.players[state.turn].hand.find((c) => c.id === action.cards[0]) || {}).kind === 'skill';
-    if ((action.type === 'play' && !skill) || action.type === 'defend') action.assists = offers.map((o) => ({ player: o.player, card: o.card.id }));
+    U.addAssists(state, action, offers);
+    if (action.type === 'defend' && !U.canBlock(state, action)) { short = true; draw(); return; }
     let result;
     try { result = E.apply(state, action); } catch { return; } // 누를 수 없는 행동은 버튼이 막고 있음
     const now = Date.now();
@@ -93,6 +95,7 @@
     if (action.type === 'join') { if (action.card) viewer = U.nextPicker(state, viewer); } else if (action.type !== 'caught') viewer = state.turn; // 합체 공격은 아직 안 고른 사람 차례로
     fresh = events.some((e) => e.type === 'revive') ? state.players[viewer].hand.map((c) => c.id) : events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
     ctl.reset();
+    short = false;
     save(); draw();
     const dmg = events.find((e) => e.type === 'damage');
     if (dmg) root.SE_STAGE.hit($('stage'), dmg.amount);
@@ -111,16 +114,20 @@
     const ok = E.assistOptions(state);
     offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
     count3.watch(E.teamReady(state));
-    ctl.set({ state, viewer, fresh, offers, needHelp: S.needHelp(state), count: count3.word() });
+    ctl.set({ state, viewer, fresh, short, offers: offers.map((o, i) => ({ ...S.hideOffers(offers)[i], id: o.card.id })), needHelp: S.needHelp(state), count: count3.word() });
   } // 손패를 그리면 onChange 로 전장도 그려진다
   const drawStage = (plan) => root.SE_STAGE.render($('stage'), { state, config: CONFIG, plan, last: lastPlay, canUndo: history.length > 0, count: count3.word() });
+
+  const goHome = () => { count3.stop(); root.SE_MAIN.home(); };
+  const askLeave = () => U.ask('게임에서 나갈까요?', '하던 판은 저장되어 있어서 이어서 할 수 있어요.', 'leave-now', '나가기');
 
   root.SE_LOCAL = {
     setup, submit, resume,
     command: {
       undo,
       caught: () => act({ type: 'caught' }),
-      home: () => { count3.stop(); root.SE_MAIN.home(); },
+      home: () => (state && state.phase !== 'over' && !$('game').hidden ? askLeave() : goHome()),
+      'leave-now': goHome,
       again: () => { U.closeDialog(); start(state.players.length, state.players.map((p) => p.name)); },
       menu: () => U.openDialog(`<h2>메뉴</h2>
         <button type="button" class="side" data-do="rules">규칙</button>
@@ -130,6 +137,7 @@
       jobs: () => U.showJobs(state.players),
       log: () => U.showLog(log),
     },
+    askLeave: () => ($('game').hidden ? goHome() : askLeave()),
     isOver: () => state && state.phase === 'over',
   };
 })(globalThis);
