@@ -328,8 +328,8 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .me div { flex: 1; min-width: 0; font-size: 17px; line-height: 1.35; } .me b { font: 800 20px/1.3 var(--display); } .me p { font-size: 14px; color: #c9bba3; }
 .me button { width: 46px; height: 46px; display: grid; place-items: center; font-size: 26px; }
 .full .prompt { height: 52px; font-size: 22px; gap: 16px; } .full .prompt .chip, .full .prompt .chip .icon { font-size: 27px; } .full .prompt .seal { font-size: 21px; }
-.full .cards { flex: 1; min-height: 0; flex-wrap: wrap; align-content: center; align-items: center; gap: 16px 10px; padding: 14px 0 8px; --cols: var(--tall); }
-.full .card { flex: 0 0 calc((100% - 10px * (var(--cols) - 1)) / var(--cols)); max-width: 170px; height: clamp(120px, 24dvh, 250px); padding-top: 4%; gap: 8%; container-type: size; }
+.full .cards { flex: 1; min-height: 0; flex-wrap: wrap; align-content: center; align-items: center; gap: 16px var(--gap); padding: 14px 0 8px; --gap: 10px; --cols: var(--tall); }
+.full .card { flex: 0 0 calc((100% - var(--gap) * (var(--cols) - 1)) / var(--cols) - .5px); max-width: 170px; height: clamp(120px, 24dvh, 250px); padding-top: 4%; gap: 8%; container-type: size; }
 .full .card b { font-size: 34cqh; } .full .card > .icon { font-size: min(42cqh, 70cqw); } .full .card.skill > .icon { font-size: min(56cqh, 74cqw); }
 .full .card.ally[class*=suit] > .icon { padding: 4cqh; font-size: 38cqh; } .full .card.ally:not([class*=suit]) > .icon { font-size: min(54cqh, 74cqw); }
 .full .thumb { height: 44cqh; }
@@ -339,10 +339,14 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .full .actions { min-height: 60px; } .full .actions .main, .full .actions .side { min-height: 60px; font-size: 22px; } .full .ability { width: 76px; font-size: 28px; }
 @media (min-aspect-ratio: 1/1) { /* 태블릿 가로: 한 줄로 */
   .hand.full { padding: 16px 28px 20px; }
-  .full .cards { --cols: var(--wide); gap: 14px; }
+  .full .cards { --gap: 14px; --cols: var(--wide); }
   .full .card { max-width: 200px; height: min(46dvh, 330px); }
   .full .actions { justify-content: center; } .full .actions .main { max-width: 560px; }
   .full .prompt { font-size: 25px; } .full .prompt .chip, .full .prompt .chip .icon { font-size: 31px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 460px) { /* 휴대폰 가로 */
+  .hand.full { padding: 8px 24px 10px; gap: 4px; } .full .cards { padding: 12px 0; } .full .card { height: 38dvh; }
+  .full .prompt { height: 36px; } .full .actions, .full .actions .main, .full .actions .side { min-height: 48px; }
 }
 @media (min-width: 700px) and (max-aspect-ratio: 1/1) { .full .card { max-width: 210px; height: clamp(180px, 25dvh, 300px); } }
 
