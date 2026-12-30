@@ -1,0 +1,210 @@
+/* 별빛 원정대 */
+@font-face { font-family: Jua; src: url(../fonts/jua-korean-400-normal.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Jua; src: url(../fonts/jua-latin-400-normal.woff2) format('woff2'); font-display: swap; unicode-range: U+0000-00FF; }
+
+:root {
+  --night: #232a5c;
+  --dusk: #4b4a94;
+  --glow: #b58fc4;
+  --hill: #1b4a55;
+  --moon: #eef0fb;
+  --ink: #232549;
+  --star: #ffc94a;
+  --fire: #cf4320;
+  --water: #2468c9;
+  --wind: #14806f;
+  --earth: #8a5a22;
+  --display: Jua, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --text: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { font: 16px/1.5 var(--text); color: var(--ink); background: var(--night); word-break: keep-all; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; touch-action: manipulation; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 400; }
+.icon { width: 1em; height: 1em; display: block; }
+
+.suit-fire { background: var(--fire); color: #fff; }
+.suit-water { background: var(--water); color: #fff; }
+.suit-wind { background: var(--wind); color: #fff; }
+.suit-earth { background: var(--earth); color: #fff; }
+
+.main, .side { min-height: 52px; padding: 11px 20px 7px; border-radius: 14px; font-size: 20px; }
+.main { background: var(--star); color: var(--ink); box-shadow: 0 4px 0 #c98f17; }
+.main:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #c98f17; }
+.main:disabled { background: #cfd1e4; color: #62658a; box-shadow: none; }
+.side { background: #fff; box-shadow: inset 0 0 0 2px #b9bcd9; }
+.side:disabled { background: none; color: #74779a; }
+
+/* ---------- 게임 틀 ---------- */
+.game { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; }
+
+/* ---------- 전장 ---------- */
+.stage {
+  position: relative; display: flex; flex-direction: column; color: #fff; padding: 8px 16px 0; overflow: hidden;
+  background: linear-gradient(var(--night), var(--dusk) 38%, var(--glow) 62%);
+}
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bar h1 { font-size: 19px; white-space: nowrap; }
+.bar nav { display: flex; }
+.bar button { min-height: 40px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
+.bar button:disabled { opacity: .5; }
+
+.path { width: 100%; max-width: 460px; margin: 0 auto; display: block; overflow: visible; }
+.path line { stroke: #8f93cf; stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
+.path line.lit { stroke: #fff; stroke-dasharray: none; }
+.star path { fill: var(--night); stroke: #a9acdf; stroke-width: 1.8; stroke-linejoin: round; }
+.star.defeated path { fill: #fff; stroke: #fff; }
+.star.recruited path { fill: var(--star); stroke: var(--star); }
+.star.now path { stroke: var(--star); stroke-width: 2.6; }
+
+.field { flex: 1; min-height: 100px; display: grid; place-items: end center; position: relative; z-index: 1; }
+.monster-wrap { position: relative; line-height: 0; }
+.monster { height: clamp(110px, 18dvh, 340px); width: auto; }
+.monster-minion { height: clamp(100px, 16dvh, 270px); }
+.monster-boss { height: clamp(120px, 19.5dvh, 380px); }
+.hit { position: absolute; left: 50%; top: 20%; font: 56px/1 var(--display); color: #fff; -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; animation: hit .9s ease-out forwards; }
+.shake { animation: shake .35s; }
+@keyframes hit { from { transform: translate(-50%, 0) scale(.6); } 25% { transform: translate(-50%, -10px) scale(1.15); } to { transform: translate(-50%, -60px); opacity: 0; } }
+@keyframes shake { 25% { transform: translateX(-9px) rotate(-3deg); } 60% { transform: translateX(8px) rotate(3deg); } }
+
+.ground { position: relative; margin: -22px -16px 0; padding: 26px 16px 12px; isolation: isolate; }
+.ground::before { content: ''; position: absolute; z-index: -1; inset: 0 -25% -40px; background: var(--hill); border-radius: 50% 50% 0 0 / 44px 44px 0 0; }
+.monster-wrap { z-index: 1; }
+.foe { width: 100%; max-width: 460px; margin: 0 auto; }
+.enemy-name { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+.enemy-name h2 { font-size: 24px; line-height: 1.3; }
+.hp { position: relative; height: 34px; margin: 4px 0 8px; border-radius: 10px; background: #0f2f38; overflow: hidden; }
+.hp div { position: absolute; inset: 0 auto 0 0; transition: width .3s; }
+.hp-loss { background: #f4a08b; }
+.hp-fill { background: #d23a5b; }
+.hp strong { position: absolute; inset: 0; display: grid; place-items: center; font: 19px/1 var(--display); text-shadow: 0 1px 3px #0008; }
+.facts { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.fact { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 12px; border-radius: 8px; font-size: 15px; }
+.fact b { font: 22px/1 var(--display); }
+.fact s { opacity: .75; }
+.fact.atk { background: var(--ink); }
+.fact.off { background: var(--star); color: var(--ink); }
+.news { height: 4.5em; max-width: 36em; margin: 6px auto 4px; font-size: 14px; text-align: center; display: grid; place-content: center; }
+.news span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.piles { display: flex; justify-content: center; gap: 6px; }
+.piles div { display: flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-radius: 8px; background: #123540; font-size: 13px; }
+.piles dd { font: 19px/1.3 var(--display); }
+.piles .token { background: var(--star); color: var(--ink); }
+.piles .spent { opacity: .65; }
+
+/* ---------- 손패 ---------- */
+.hand { background: var(--moon); padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.tabs { display: flex; gap: 4px; }
+.tabs button { flex: 1; min-width: 0; min-height: 46px; padding: 4px; border-radius: 10px; line-height: 1.25; font-size: 15px; color: #4c4f78; }
+.tabs span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs small { font-size: 12px; }
+.tabs .now { box-shadow: inset 0 0 0 2px var(--dusk); color: var(--ink); }
+.tabs [aria-pressed=true] { background: var(--dusk); color: #fff; }
+.prompt { min-height: 50px; text-align: center; display: grid; align-content: center; }
+.prompt b { font-family: var(--display); font-weight: 400; font-size: 1.1em; }
+.prompt .sub { font-size: 14px; color: #4c4f78; }
+
+.cards { display: flex; justify-content: center; align-items: end; gap: 6px; min-height: 122px; padding-top: 14px; }
+.card {
+  position: relative; flex: 0 1 calc((100% - 6px * (var(--n) - 1)) / var(--n)); max-width: 84px; min-width: 0; height: 108px; padding: 6px 2px;
+  border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  box-shadow: inset 0 0 0 3px #ffffff40, 0 3px 0 #23254933; transition: transform .12s;
+}
+.card b { font: 34px/1 var(--display); }
+.card span { font-size: 13px; line-height: 1.2; }
+.card small { font-size: 11px; line-height: 1.2; }
+.card > .icon { font-size: 26px; }
+.card .monster { height: 38px; padding: 3px; background: var(--moon); border-radius: 10px; }
+.card b .icon { color: var(--star); }
+.card.wild { background: var(--ink); color: #fff; }
+.card.enemy { box-shadow: inset 0 0 0 3px var(--star), 0 3px 0 #23254933; }
+.card.picked { transform: translateY(-13px); box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--star), 0 12px 14px #23254944; }
+.card.fresh { animation: deal .35s ease-out; }
+@keyframes deal { from { transform: translateY(-40px); opacity: 0; } }
+.empty { align-self: center; color: #4c4f78; }
+.actions { display: flex; gap: 8px; }
+.actions .main { flex: 1; }
+.choices { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px 6px; }
+.choices .main { padding: 6px 4px; font-size: 18px; line-height: 1.2; }
+.choices small { display: block; font: 12px/1.2 var(--text); }
+
+/* ---------- 시작 화면 ---------- */
+.setup { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: linear-gradient(var(--night), var(--dusk) 55%, var(--glow) 78%, transparent 78%), var(--hill); }
+.setup-form { width: 100%; max-width: 400px; display: grid; gap: 18px; color: #fff; }
+.setup-form h1 { font-size: 52px; line-height: 1.1; color: var(--star); }
+.setup-form fieldset { border: 0; padding: 0; min-width: 0; }
+.setup-form legend { padding: 0; margin-bottom: 6px; }
+.count { display: flex; gap: 8px; }
+.count label { flex: 1; cursor: pointer; }
+.count input { position: absolute; opacity: 0; }
+.count span { display: grid; place-items: center; height: 52px; border-radius: 14px; font: 20px var(--display); background: #ffffff24; }
+.count :checked + span { background: var(--moon); color: var(--ink); }
+.count :focus-visible + span { outline: 3px solid var(--star); outline-offset: 2px; }
+.names input { width: calc(50% - 4px); height: 46px; margin: 0 8px 8px 0; padding: 0 12px; border: 0; border-radius: 10px; background: var(--moon); color: var(--ink); font-size: 16px; }
+.names input:nth-of-type(even) { margin-right: 0; }
+.names input::placeholder { color: #62658a; }
+.link { min-height: 40px; text-decoration: underline; text-underline-offset: 4px; }
+.note { font-size: 14px; }
+
+/* ---------- 창 ---------- */
+.dialog { width: min(440px, calc(100% - 24px)); max-height: 88dvh; margin: auto; padding: 22px 20px; border: 0; border-radius: 20px; background: var(--moon); color: var(--ink); }
+.dialog::backdrop { background: #14173acc; }
+.dialog h2 { font-size: 30px; line-height: 1.2; margin-bottom: 8px; }
+.dialog h3 { font-size: 20px; margin: 16px 0 4px; }
+.dialog ol, .dialog ul { padding-left: 20px; }
+.dialog li { margin: 4px 0; }
+.dialog .main, .dialog .side { width: 100%; margin-top: 12px; }
+.suits { list-style: none; padding: 0 !important; }
+.suits li { padding: 6px 12px; border-radius: 8px; font-size: 15px; }
+.suits + p { margin-top: 10px; }
+.result { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.result div { background: #fff; border-radius: 10px; padding: 8px 12px; }
+.result dt { font-size: 13px; color: #4c4f78; }
+.result dd { font: 24px/1.2 var(--display); }
+.log { font-size: 15px; list-style: none; padding: 0 !important; }
+.log li { padding: 6px 0; border-bottom: 1px solid #cfd1e4; margin: 0; }
+
+/* 글꼴 자체가 위로 떠 있어 숫자를 살짝 내린다 */
+.fact b, .piles dd, .card b, .hp strong { position: relative; top: .07em; }
+.hp strong { position: absolute; top: .1em; }
+
+/* ---------- 키가 작은 휴대폰 ---------- */
+@media (max-width: 899px) and (max-height: 760px) {
+  .field { min-height: 72px; }
+  .monster, .monster-minion, .monster-boss { height: clamp(74px, 13dvh, 92px); }
+  .path { height: 40px; }
+  .news { margin: 3px auto 2px; height: 3.9em; font-size: 13px; line-height: 1.3; }
+  .hand { gap: 6px; padding-top: 6px; }
+  .cards { min-height: 104px; } .card { height: 90px; } .card b { font-size: 30px; }
+}
+
+/* ---------- 노트북: 왼쪽 전장, 오른쪽 손패 ---------- */
+@media (min-width: 900px) {
+  .game { grid-template: 1fr / minmax(0, 1.5fr) minmax(420px, 1fr); height: 100dvh; min-height: 620px; }
+  .stage { padding: 14px 28px 0; }
+  .ground { margin: -34px -28px 0; padding: 40px 28px 18px; }
+  .ground::before { border-radius: 50% 50% 0 0 / 80px 80px 0 0; }
+  .bar h1 { font-size: 24px; }
+  .bar button { font-size: 16px; padding: 0 12px; }
+  .path, .foe { max-width: 560px; }
+  .monster { height: 36dvh; } .monster-minion { height: 31dvh; } .monster-boss { height: 40dvh; }
+  .card .monster { height: 46px; }
+  .enemy-name h2 { font-size: 34px; }
+  .hp { height: 42px; } .hp strong { font-size: 24px; }
+  .fact { font-size: 18px; } .fact b { font-size: 28px; }
+  .news { font-size: 17px; }
+  .piles div { font-size: 16px; } .piles dd { font-size: 23px; }
+  .hand { padding: 24px; gap: 18px; justify-content: center; }
+  .prompt { font-size: 18px; min-height: 64px; } .prompt .sub { font-size: 16px; }
+  .cards { min-height: 160px; } .card { max-width: 100px; height: 144px; }
+  .card b { font-size: 44px; } .card > .icon { font-size: 34px; } .card span { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { animation-duration: .01ms !important; transition: none !important; }
+  .hit { animation-duration: .9s !important; animation-name: none; }
+}
