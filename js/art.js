@@ -6,8 +6,27 @@
     wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
     earth: '<path d="M1.5 20L9 6.5l4 7 2.5-3.7L22.5 20z"/>',
     star: '<path d="M12 2.5l2.8 6.3 6.7.6-5.1 4.5 1.5 6.6L12 17l-5.9 3.5 1.5-6.6-5.1-4.5 6.7-.6z"/>',
+    // 상태
+    heart: '<path d="M12 21S3 14.5 3 8.5A4.7 4.7 0 0 1 12 6.5a4.7 4.7 0 0 1 9 2C21 14.5 12 21 12 21z"/>',
+    sword: '<path d="M21.5 2.5l-.8 5L11 17l-4-4 9.5-9.7zM4.5 12.5l7 7-1.7 1.7-2.5-2.5L4.5 21.5l-2-2 2.8-2.8-2.5-2.5z"/>',
+    claw: '<path d="M6 3c1.5 6 .5 12-3 17M13 3c1.5 6 .5 12-3 18M20 3c1.5 6 .5 12-3 17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    shield: '<path d="M12 2l8.5 3v6c0 5.5-3.6 9-8.5 11-4.9-2-8.5-5.5-8.5-11V5z"/>',
+    deck: '<path d="M4 7.5V19a2.5 2.5 0 0 0 2.5 2.5H15V19H8.5A2 2 0 0 1 6.5 17V7.5z"/><rect x="8.5" y="2.5" width="12" height="15" rx="2.2"/>',
+    discard: '<rect x="4.5" y="3" width="13" height="17" rx="2.3" fill="none" stroke="currentColor" stroke-width="2.2" transform="rotate(12 11 12)"/>',
+    heal: '<path d="M20 10.5A8.3 8.3 0 0 0 5 7.5L3.5 9.5M3.5 4v5.5H9M4 13.5a8.3 8.3 0 0 0 15 3l1.5-2M20.5 20v-5.5H15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    draw: '<rect x="2.5" y="3" width="11" height="18" rx="2.3"/><path d="M19 8.5v7M15.5 12h7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+    menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    undo: '<path d="M8.5 4L4 8.5 8.5 13M4.5 8.5H14a5.5 5.5 0 0 1 0 11H8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    // 직업
+    knight: '<path d="M12 2l8.5 3v6c0 5.5-3.6 9-8.5 11-4.9-2-8.5-5.5-8.5-11V5z"/>',
+    cleric: '<path d="M12 21S3 14.5 3 8.5A4.7 4.7 0 0 1 12 6.5a4.7 4.7 0 0 1 9 2C21 14.5 12 21 12 21z"/>',
+    rogue: '<path fill-rule="evenodd" d="M1.5 7.5c5-2.3 16-2.3 21 0 0 6.5-2.7 9.5-6 9.5-2.5 0-3-2-4.5-2s-2 2-4.5 2c-3.3 0-6-3-6-9.5zM5 11.5c1 2 3.5 2.2 5 .5-1.5-1.7-3.7-1.7-5-.5zm14 0c-1.3-1.2-3.5-1.2-5 .5 1.5 1.7 4 1.5 5-.5z"/>',
+    mage: '<path d="M13 1.5l4.5 13.3c2.7.5 5 1.4 5 2.7 0 2-5 3.5-10.5 3.5S1.5 19.5 1.5 17.5c0-1.3 2.3-2.2 5-2.7L9 6.5z"/>',
+    commander: '<path d="M4.5 2v20H7v-7.5h13.5L17 9l3.5-5.5H7V2z"/>',
+    scout: '<path fill-rule="evenodd" d="M12 4.5C6.5 4.5 2.8 8.8 1.3 12c1.5 3.2 5.2 7.5 10.7 7.5s9.2-4.3 10.7-7.5C21.2 8.8 17.5 4.5 12 4.5zm0 3.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/>',
   };
-  const icon = (name, cls) => `<svg class="icon ${cls || ''}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[name]}</svg>`;
+  // 아이콘. 두 번째 값이 'no'면 빗금(안 통함)을 긋는다
+  const icon = (name, cls) => `<svg class="icon ${cls || ''}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[name]}${cls === 'no' ? '<path d="M3 3l18 18" stroke="#232549" stroke-width="6"/><path d="M3 3l18 18" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>' : ''}</svg>`;
 
   const TONE = {
     fire: ['#e8613a', '#b93a1b', '#ffd08a'],

@@ -8,9 +8,14 @@ const c = (suit, value) => ({ id: `${suit}-${value}`, kind: 'number', suit, valu
 const ally = (suit) => ({ id: `${suit}-ally`, kind: 'ally', suit, value: 1 });
 const wild = (n = 1) => ({ id: `wild-${n}`, kind: 'wild', suit: null, value: 0 });
 
+// 규칙 검사용 고정 수치 (config.js의 밸런스를 바꿔도 규칙 검사는 그대로)
+const RULES = JSON.parse(JSON.stringify(CONFIG));
+RULES.abilityPer = 'enemy';
+RULES.players[4] = { hand: 5, wilds: 2, hp: [15, 22, 35], atk: [7, 11, 14] };
+
 // 원하는 상황을 만든다: 0번 차례, 적 속성 지정
-function setup({ hands, suit = 'fire', deck = [], discard = [], hp, enemyIndex = 0, tokens = 1, players = 4 } = {}) {
-  const s = E.createGame(CONFIG, { players, seed: 1, first: 0 });
+function setup({ hands, suit = 'fire', deck = [], discard = [], hp, enemyIndex = 0, tokens = 1, players = 4, jobs = false } = {}) {
+  const s = E.createGame(RULES, { players, seed: 1, first: 0, jobs });
   s.players.forEach((p, i) => { p.hand = (hands && hands[i]) || []; });
   s.deck = deck; s.discard = discard; s.enemyIndex = enemyIndex; s.reviveTokens = tokens;
   const e = s.enemies[enemyIndex];
@@ -21,7 +26,8 @@ const play = (s, ...cards) => E.apply(s, { type: 'play', cards: cards.map((x) =>
 const ids = (cards) => cards.map((x) => x.id);
 
 test('준비: 인원별 카드 수, 손패, 적 구성', () => {
-  for (const [n, total] of [[3, 41], [4, 42], [5, 43]]) {
+  for (const n of [3, 4, 5]) {
+    const total = 40 + CONFIG.players[n].wilds;
     const s = E.createGame(CONFIG, { players: n, seed: 7 });
     const hands = s.players.flatMap((p) => p.hand);
     assert.equal(s.deck.length + hands.length, total);
@@ -32,7 +38,6 @@ test('준비: 인원별 카드 수, 손패, 적 구성', () => {
       assert.equal(new Set(s.enemies.filter((e) => e.tier === t).map((e) => e.suit)).size, 3);
     }
   }
-  assert.equal(E.createGame(CONFIG, { seed: 1 }).enemies.reduce((a, e) => a + e.hp, 0), 146);
 });
 
 test('같은 시드는 같은 판', () => {
@@ -160,10 +165,11 @@ test('부활 토큰: 손패를 버리고 가득 뽑기, 반격 무효, 다음 �
   assert.equal(s.turn, 1); assert.equal(s.reviveTokens, 0);
 });
 
-test('부활 토큰: 뽑기 더미가 모자라면 버린 더미로 채움', () => {
+test('부활 토큰: 모자란 만큼만 버린 더미에서 가져오고 뽑기 더미는 0', () => {
   let s = setup({ hands: [[c('earth', 2), c('fire', 3)]], suit: 'fire', deck: [c('wind', 2)], discard: [4, 5, 6, 7, 8].map((v) => c('wind', v)) });
   s = E.apply(play(s, c('earth', 2)).state, { type: 'revive' }).state;
-  assert.equal(s.players[0].hand.length, 5); assert.equal(s.deck.length, 2); assert.equal(s.discard.length, 0);
+  assert.equal(s.players[0].hand.length, 5); assert.equal(s.deck.length, 0);
+  assert.equal(s.discard.length, 2); assert.equal(s.players[0].hand[0].id, 'wind-2');
 });
 
 test('토큰이 없으면 패배', () => {
@@ -183,6 +189,78 @@ test('막다른 상황: 손패 0장 + 패스 불가 → 토큰, 없으면 패배
       assert.equal(s.turn, 3); assert.equal(s.phase, 'play'); assert.equal(s.players[3].hand.length, 5);
     } else assert.equal(s.result, 'lose');
   }
+});
+
+const JOB = (job) => [job, null, null, null];
+
+test('직업: 겹치지 않게 무작위로 받음', () => {
+  const seen = new Set();
+  for (let seed = 0; seed < 60; seed++) {
+    const jobs = E.createGame(CONFIG, { players: 5, seed }).players.map((p) => p.job);
+    assert.equal(new Set(jobs).size, 5); jobs.forEach((j) => { assert.ok(CONFIG.jobs[j]); seen.add(j); });
+  }
+  assert.equal(seen.size, 6);
+});
+
+test('기사: 방어 +2', () => {
+  let s = setup({ hands: [[c('water', 2), c('fire', 5)]], jobs: JOB('knight') });
+  s = play(s, c('water', 2)).state;
+  assert.equal(s.phase, 'defend');
+  assert.equal(E.apply(s, { type: 'defend', cards: ['fire-5'] }).state.turn, 1);
+  const other = setup({ hands: [[c('water', 2), c('fire', 5)]], jobs: JOB('rogue') });
+  assert.equal(play(other, c('water', 2)).state.phase, 'crisis');
+});
+
+test('성직자: 회복 +2, 면역이면 없음', () => {
+  const discard = [2, 3, 4, 5, 6, 7, 8].map((v) => c('earth', v));
+  const hands = [[c('water', 3), c('fire', 10)]];
+  assert.equal(play(setup({ hands, suit: 'earth', discard, jobs: JOB('cleric') }), c('water', 3)).state.deck.length, 5);
+  assert.equal(play(setup({ hands, suit: 'water', discard, jobs: JOB('cleric') }), c('water', 3)).state.deck.length, 0);
+});
+
+test('도적: 2까지 초과해도 포섭', () => {
+  for (const [hp, want] of [[8, 'recruited'], [6, 'recruited'], [5, 'defeated']]) {
+    const s = setup({ hands: [[c('earth', 8), c('fire', 2)]], suit: 'water', hp, jobs: JOB('rogue') });
+    assert.equal(play(s, c('earth', 8)).state.enemies[0].outcome, want);
+  }
+});
+
+test('마법사: 낸 카드의 속성 바꾸기, 적마다 1회', () => {
+  const s = setup({ hands: [[c('earth', 5), c('earth', 7), c('fire', 9)]], suit: 'earth', enemyIndex: 3, jobs: JOB('mage') });
+  let r = E.apply(s, { type: 'play', cards: ['earth-5'], suit: 'fire' }).state;
+  assert.equal(E.enemyOf(r).hp, 12); assert.equal(r.played[0].suit, 'earth', '카드 자체는 그대로');
+  r.turn = 0; r.phase = 'play';
+  assert.throws(() => E.apply(r, { type: 'play', cards: ['earth-7'], suit: 'fire' }));
+  r = E.apply(r, { type: 'play', cards: ['fire-9'] }).state; // 18 피해로 처치, 다음 적
+  assert.equal(r.enemyIndex, 4); assert.equal(E.canUseAbility(r), true);
+  assert.throws(() => E.apply(setup({ hands: [[c('earth', 5)]], jobs: JOB('knight') }), { type: 'play', cards: ['earth-5'], suit: 'fire' }));
+});
+
+test('지휘관: 카드 1장 주기, 가득 찬 사람은 불가', () => {
+  const full = [2, 3, 4, 5, 6].map((v) => c('wind', v));
+  const s = setup({ hands: [[c('earth', 5), c('fire', 9)], full, []], jobs: JOB('commander') });
+  assert.throws(() => E.apply(s, { type: 'give', card: 'earth-5', player: 1 }));
+  assert.throws(() => E.apply(s, { type: 'give', card: 'earth-5', player: 0 }));
+  const r = E.apply(s, { type: 'give', card: 'earth-5', player: 2 }).state;
+  assert.deepEqual(ids(r.players[2].hand), ['earth-5']); assert.equal(r.phase, 'play'); assert.equal(r.turn, 0);
+  assert.equal(E.canUseAbility(r), false);
+});
+
+test('정찰병: 위 3장을 보고 순서 바꾸기', () => {
+  const s = setup({ hands: [[c('earth', 5)]], deck: [2, 3, 4, 5].map((v) => c('wind', v)), jobs: JOB('scout') });
+  let r = E.apply(s, { type: 'scout' }).state;
+  assert.deepEqual(ids(E.scouted(r)), ['wind-2', 'wind-3', 'wind-4']);
+  assert.throws(() => E.apply(r, { type: 'arrange', order: ['wind-2', 'wind-3'] }));
+  assert.throws(() => E.apply(r, { type: 'arrange', order: ['wind-2', 'wind-3', 'wind-5'] }));
+  r = E.apply(r, { type: 'arrange', order: ['wind-4', 'wind-2', 'wind-3'] }).state;
+  assert.deepEqual(ids(r.deck), ['wind-4', 'wind-2', 'wind-3', 'wind-5']); assert.equal(r.phase, 'play');
+});
+
+test('능력 충전 단위를 졸개/장군/마왕으로 바꿀 수 있음', () => {
+  const s = setup({ hands: [[c('earth', 5), c('fire', 2)]], jobs: JOB('mage') });
+  s.rules.abilityPer = 'tier'; s.players[0].used = 'minion';
+  assert.equal(E.canUseAbility(s), false);
+  s.enemyIndex = 3; assert.equal(E.canUseAbility(s), true);
 });
 
 test('마왕을 처치하면 승리', () => {
@@ -210,12 +288,19 @@ test('무작위 3000판: 카드가 사라지거나 늘지 않고 반드시 끝�
       const hand = s.players[s.turn].hand;
       let a;
       if (s.phase === 'play') {
-        a = hand.length && (r() < 0.9 || !E.canPass(s)) ? { type: 'play', cards: [hand[Math.floor(r() * hand.length)].id] } : { type: 'pass' };
+        const job = s.players[s.turn].job;
+        const to = s.players.findIndex((_, i) => E.canReceive(s, i));
+        if (E.canUseAbility(s) && r() < 0.5) {
+          a = job === 'scout' ? { type: 'scout' } : job === 'commander' ? { type: 'give', card: hand[0].id, player: to }
+            : hand[0].kind === 'wild' ? { type: 'play', cards: [hand[0].id] } : { type: 'play', cards: [hand[0].id], suit: E.SUITS[Math.floor(r() * 4)] };
+        } else a = hand.length && (r() < 0.9 || !E.canPass(s)) ? { type: 'play', cards: [hand[Math.floor(r() * hand.length)].id] } : { type: 'pass' };
       } else if (s.phase === 'defend') {
         const pickd = []; let t = 0;
+        t += E.defenseBonus(s, s.turn);
         for (const x of hand) { if (t >= E.attackOf(E.enemyOf(s))) break; pickd.push(x.id); t += x.value; }
         a = { type: 'defend', cards: pickd };
       } else if (s.phase === 'chooseNext') a = { type: 'chooseNext', player: Math.floor(r() * n) };
+      else if (s.phase === 'scout') a = { type: 'arrange', order: ids(E.scouted(s)).reverse() };
       else a = { type: 'revive' };
       s = E.apply(s, a).state;
       const all = [...s.deck, ...s.discard, ...s.played, ...s.players.flatMap((p) => p.hand)];

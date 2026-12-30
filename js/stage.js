@@ -26,48 +26,52 @@
     return `<svg class="path" viewBox="0 0 330 66" role="img" aria-label="적 ${n}명 중 ${beaten}명 처치">${lines}${stars}</svg>`;
   }
 
+  // 방금 낸 카드: 작은 카드 그림으로만 보여 준다
+  function lastPlay(last) {
+    if (!last) return '';
+    if (last.pass) return '<span class="chip">패스</span>';
+    const cards = last.cards.map((c) => `<span class="mini ${c.suit ? `suit-${last.suit || c.suit}` : 'wild'}">${c.kind === 'wild' ? icon('star') : `${c.value}${icon(last.suit || c.suit)}`}</span>`).join('');
+    const chip = (name, n) => (n ? `<span class="chip">${icon(name)}+${n}</span>` : '');
+    return cards + chip('heal', last.heal) + chip('draw', last.draw);
+  }
+
   function render(el, view) {
-    const { state, config, plan, news } = view;
+    const { state, config, plan, last } = view;
     const enemy = E.enemyOf(state);
     const atk = E.attackOf(enemy);
     const hp = Math.max(0, enemy.hp);
     const pct = (v) => `${(100 * Math.max(0, v)) / enemy.maxHp}%`;
-    const after = plan && plan.damage !== undefined ? Math.max(0, plan.hpAfter) : hp;
-    const suit = config.suits[enemy.suit];
+    const planned = !!plan && plan.damage !== undefined;
+    const after = planned ? Math.max(0, plan.hpAfter) : hp;
+    const suit = config.suits[enemy.suit].name;
 
     el.innerHTML = `
       <header class="bar">
-        <h1>별빛 원정대</h1>
-        <nav>
-          <button type="button" data-do="rules">규칙</button>
-          <button type="button" data-do="log">기록</button>
-          <button type="button" data-do="undo" ${view.canUndo ? '' : 'disabled'}>되돌리기</button>
-          <button type="button" data-do="menu">처음으로</button>
-        </nav>
+        <button type="button" data-do="menu" aria-label="메뉴">${icon('menu')}</button>
+        ${constellation(state)}
+        <button type="button" data-do="undo" aria-label="되돌리기" ${view.canUndo ? '' : 'disabled'}>${icon('undo')}</button>
       </header>
-      ${constellation(state)}
       <div class="field">
         <div class="monster-wrap" id="monster">${monster(enemy.tier, enemy.suit)}</div>
       </div>
       <div class="ground"><div class="foe">
-        <div class="enemy-name"><h2>${enemy.name}</h2><span>${enemy.tierName}</span></div>
-        <div class="hp" role="img" aria-label="체력 ${hp}, 최대 ${enemy.maxHp}">
+        <h2>${enemy.name}</h2>
+        <div class="hp" role="img" aria-label="체력 ${hp}${planned ? `, 내면 ${after}` : ''}">
           <div class="hp-loss" style="width:${pct(hp)}"></div>
           <div class="hp-fill" style="width:${pct(after)}"></div>
-          <strong>체력 ${hp} / ${enemy.maxHp}</strong>
+          <strong>${icon('heart')}${hp}${planned ? `<i>▸</i>${after}` : ''}</strong>
         </div>
         <div class="facts">
-          <span class="fact atk">공격력 <b>${atk}</b>${enemy.shield ? `<s>${enemy.baseAtk}</s>` : ''}</span>
-          <span class="fact ${enemy.immune ? `suit-${enemy.suit}` : 'off'}">${icon(enemy.suit)}${enemy.immune ? `${suit.name} 효과 안 통함` : '면역 풀림'}</span>
+          <span class="atk" role="img" aria-label="공격력 ${atk}">${icon('claw')}${atk}</span>
+          ${enemy.immune ? `<span class="immune suit-${enemy.suit}" role="img" aria-label="${suit} 효과 안 통함" title="${suit} 효과 안 통함">${icon(enemy.suit, 'no')}</span>` : ''}
         </div>
       </div>
-      <p class="news" aria-live="polite"><span>${news || ''}</span></p>
-      <dl class="piles">
-        <div><dt>뽑기</dt><dd>${state.deck.length}</dd></div>
-        <div><dt>적 앞</dt><dd>${state.played.length}</dd></div>
-        <div><dt>버림</dt><dd>${state.discard.length}</dd></div>
-        <div class="${state.reviveTokens ? 'token' : 'spent'}"><dt>부활</dt><dd>${state.reviveTokens}</dd></div>
-      </dl></div>`;
+      <div class="last">${lastPlay(last)}</div>
+      <div class="piles">
+        <span role="img" aria-label="뽑기 더미 ${state.deck.length}장">${icon('deck')}${state.deck.length}</span>
+        <span role="img" aria-label="버린 더미 ${state.discard.length}장">${icon('discard')}${state.discard.length}</span>
+        <span class="${state.reviveTokens ? 'token' : 'spent'}" role="img" aria-label="부활 토큰 ${state.reviveTokens}개">${icon('star')}${state.reviveTokens}</span>
+      </div></div>`;
   }
 
   // 피해 숫자 띄우기

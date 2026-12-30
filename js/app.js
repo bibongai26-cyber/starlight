@@ -3,10 +3,12 @@
 (function (root) {
   const CONFIG = root.SE_CONFIG;
   const E = root.SE_ENGINE;
-  const SAVE_KEY = 'starlight-expedition/v1';
-  const PREF_KEY = 'starlight-expedition/setup';
+  const SAVE_KEY = 'starlight/v2';
+  const PREF_KEY = 'starlight/setup';
+  const { icon } = root.SE_ART;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  root.SE_ESC = esc;
 
   // 받침에 맞는 조사: josa('불','은','는') → '불은'
   function josa(word, withFinal, without) {
@@ -29,6 +31,10 @@
   let viewer = 0;
   let picked = [];
   let fresh = [];
+  let mode = null;    // null | 'mage' 속성 고르는 중 | 'give' 줄 사람 고르는 중
+  let suit = null;    // 마법사가 고른 속성
+  let lastPlay = null; // 전장에 보여 줄 방금 낸 카드
+  const resetPick = () => { picked = []; fresh = []; mode = null; suit = null; };
 
   // ---------- 시작 화면 ----------
   function showSetup() {
@@ -38,20 +44,19 @@
     const count = CONFIG.players[pref.count] ? pref.count : CONFIG.defaultPlayers;
     const names = pref.names || [];
     const saved = store.get(SAVE_KEY);
+    const resumable = saved && saved.state && saved.state.schema === 2 && saved.state.phase !== 'over';
     $('setup').innerHTML = `
       <form class="setup-form">
         <h1>별빛 원정대</h1>
-        <p class="lead">별을 삼킨 마왕을 찾아 떠나는 가족 협동 카드게임. 서로 의논해서 적 ${CONFIG.tiers.reduce((n, t) => n + t.count, 0)}명을 물리치세요.</p>
-        ${saved && saved.state && saved.state.schema === 1 && saved.state.phase !== 'over' ? '<button type="button" class="main" data-do="resume">하던 게임 이어하기</button>' : ''}
-        <fieldset class="count"><legend>몇 명이 하나요?</legend>
+        <fieldset class="count" aria-label="인원">
           ${Object.keys(CONFIG.players).map((n) => `<label><input type="radio" name="count" value="${n}" ${Number(n) === count ? 'checked' : ''}><span>${n}명</span></label>`).join('')}
         </fieldset>
-        <fieldset class="names"><legend>이름 (비워 두면 번호로 표시)</legend>
-          ${[0, 1, 2, 3, 4].map((i) => `<input name="name${i}" maxlength="6" autocomplete="off" aria-label="${i + 1}번 이름" placeholder="${i + 1}번" value="${esc(names[i] || '')}" ${i < count ? '' : 'hidden'}>`).join('')}
+        <fieldset class="names" aria-label="이름">
+          ${[0, 1, 2, 3, 4].map((i) => `<input name="name${i}" maxlength="6" autocomplete="off" aria-label="${i + 1}번 이름" placeholder="이름 ${i + 1}" value="${esc(names[i] || '')}" ${i < count ? '' : 'hidden'}>`).join('')}
         </fieldset>
-        <button type="submit" class="main">새 게임 시작</button>
-        <button type="button" class="link" data-do="rules">규칙 보기</button>
-        <p class="note">1단계 시험판이에요. 한 화면에서 모두의 손패를 번갈아 봅니다.</p>
+        <button type="submit" class="main">시작</button>
+        ${resumable ? '<button type="button" class="side" data-do="resume">이어하기</button>' : ''}
+        <button type="button" class="link" data-do="rules">규칙</button>
       </form>`;
   }
 
@@ -67,25 +72,25 @@
       players: count, seed, names: Array.from({ length: count }, (_, i) => names[i] || `${i + 1}번`),
     }));
     log = [{ lines: [`${esc(josa(state.players[state.turn].name, '이', '가'))} 먼저 시작해요.`] }];
-    save(); render();
+    save(); render(); showJobs(true);
   }
 
   function begin(next) {
     state = next; history = []; log = []; elapsed = 0; last = Date.now();
-    viewer = state.turn; picked = []; fresh = [];
+    viewer = state.turn; lastPlay = null; resetPick();
     $('setup').hidden = true;
     $('game').hidden = false;
     scrollTo(0, 0);
   }
 
-  const save = () => store.set(SAVE_KEY, { state, log, elapsed });
+  const save = () => store.set(SAVE_KEY, { state, log, elapsed, lastPlay });
 
   // ---------- 진행 ----------
   function act(action) {
     let result;
-    try { result = E.apply(state, action); } catch (e) { news(e.message); return; }
+    try { result = E.apply(state, action); } catch { return; } // 누를 수 없는 행동은 버튼이 막고 있음
     const now = Date.now();
-    history.push({ state, log, elapsed });
+    history.push({ state, log, elapsed, lastPlay });
     if (history.length > 200) history.shift();
     if (now - last < 300000) elapsed += (now - last) / 1000;
     last = now;
@@ -93,22 +98,24 @@
     const lines = result.events.map(describe).filter(Boolean);
     if (action.type === 'chooseNext') lines.unshift(`다음 차례는 <b>${esc(state.players[action.player].name)}</b>!`);
     log = [...log, { lines }];
-    picked = [];
+    resetPick();
     viewer = state.turn;
+    const find = (type) => result.events.find((e) => e.type === type);
+    if (find('play')) lastPlay = { cards: find('play').cards, suit: find('play').suit, heal: (find('heal') || {}).count, draw: ((find('draw') || {}).draws || []).length };
+    if (find('pass')) lastPlay = { pass: true };
     fresh = result.events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
     if (result.events.some((e) => e.type === 'revive')) fresh = state.players[state.turn].hand.map((c) => c.id);
     save(); render();
-    const dmg = result.events.find((e) => e.type === 'damage');
-    if (dmg) root.SE_STAGE.hit($('stage'), dmg.amount);
+    if (find('damage')) root.SE_STAGE.hit($('stage'), find('damage').amount);
     if (state.phase === 'over') showResult();
   }
 
   function undo() {
     const prev = history.pop();
     if (!prev) return;
-    ({ state, log, elapsed } = prev);
+    ({ state, log, elapsed, lastPlay } = prev);
     last = Date.now();
-    viewer = state.turn; picked = []; fresh = [];
+    viewer = state.turn; resetPick();
     if ($('dialog').open) $('dialog').close();
     save(); render();
   }
@@ -122,7 +129,9 @@
   function describe(e) {
     const who = e.player === undefined || !state ? '' : esc(josa(state.players[e.player].name, '이', '가'));
     switch (e.type) {
-      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b> 카드를 냈어요.`;
+      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b> 카드를 ${e.suit ? `${CONFIG.suits[e.suit].name} 속성으로 바꿔 ` : ''}냈어요.`;
+      case 'give': return `${who} ${esc(state.players[e.to].name)}에게 카드 1장을 줬어요.`;
+      case 'arrange': return `${who} 다음 카드를 미리 봤어요.`;
       case 'pass': return `${who} 패스했어요.`;
       case 'blocked': return `${CONFIG.suits[e.suit].name} 효과는 안 통했어요.`;
       case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로 돌아왔어요.` : '회복할 버린 카드가 없었어요.';
@@ -136,27 +145,24 @@
       case 'noCounter': return '적이 힘이 빠져 반격하지 못했어요.';
       case 'counter': return `적의 반격 ${e.attack}!`;
       case 'defend': return `${who} ${e.cards.length}장으로 막았어요.`;
-      case 'revive': return `부활! ${who} 새로 ${e.count}장을 뽑았어요.${e.refilled ? ' (버린 더미를 섞어 채웠어요)' : ''}`;
+      case 'revive': return `부활! ${who} 새로 ${e.count}장을 뽑았어요.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
       case 'over': return e.result === 'win' ? '원정 성공!' : '원정 실패.';
       default: return '';
     }
   }
 
-  function news(text) { const el = $('stage').querySelector('.news span'); if (el) el.innerHTML = text; }
-
   // ---------- 그리기 ----------
   function render() {
-    const plan = state.phase === 'play' && picked.length ? E.preview(state, picked) : null;
+    const plan = state.phase === 'play' && picked.length ? E.preview(state, picked, suit) : null;
     const view = {
-      state, config: CONFIG, viewer, picked, fresh, plan, esc, josa,
-      canUndo: history.length > 0,
-      news: log.length ? log[log.length - 1].lines.join(' ') : '',
+      state, config: CONFIG, viewer, picked, fresh, plan, mode, suit,
+      canUndo: history.length > 0, last: lastPlay,
     };
     const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
     root.SE_STAGE.render($('stage'), view);
     root.SE_HAND.render($('hand'), view);
     // 다시 그린 뒤에도 키보드 위치 유지
-    const key = ['card', 'tab', 'do', 'next'].find((k) => focus[k] !== undefined);
+    const key = ['card', 'tab', 'do', 'next', 'suit'].find((k) => focus[k] !== undefined);
     if (key) { const el = $('game').querySelector(`[data-${key}="${focus[key]}"]`); if (el) el.focus({ preventScroll: true }); }
   }
 
@@ -169,21 +175,30 @@
 
   function showResult() {
     const win = state.result === 'win';
-    const s = state.stats;
-    const min = Math.floor(elapsed / 60);
-    const beaten = state.enemies.filter((e) => e.outcome).length;
     openDialog(`
       <h2>${win ? '원정 성공!' : '원정 실패'}</h2>
-      <p>${win ? '마왕을 물리치고 별을 되찾았어요.' : `${esc(josa(state.players[state.turn].name, '이', '가'))} 버티지 못했어요. 적 ${state.enemies.length}명 중 ${beaten}명을 물리쳤어요.`}</p>
       <dl class="result">
-        <div><dt>걸린 시간</dt><dd>${min}분 ${Math.round(elapsed % 60)}초</dd></div>
-        <div><dt>차례 수</dt><dd>${s.turns}</dd></div>
-        <div><dt>차례당 피해</dt><dd>${(s.damage / Math.max(1, s.turns)).toFixed(1)}</dd></div>
-        <div><dt>포섭</dt><dd>${s.recruited}명</dd></div>
+        <div><dt>시간</dt><dd>${Math.floor(elapsed / 60)}분</dd></div>
+        <div><dt>차례</dt><dd>${state.stats.turns}</dd></div>
+        <div><dt>포섭</dt><dd>${state.stats.recruited}</dd></div>
       </dl>
       <button type="button" class="main" data-do="again">새 게임</button>
-      <button type="button" class="side" data-do="undo">마지막 행동 되돌리기</button>
-      <button type="button" class="side" data-do="retry">같은 카드 순서로 다시</button>`);
+      <button type="button" class="side" data-do="undo">되돌리기</button>`);
+  }
+
+  function showMenu() {
+    openDialog(`<h2>메뉴</h2>
+      <button type="button" class="side" data-do="rules">규칙</button>
+      <button type="button" class="side" data-do="jobs">직업</button>
+      <button type="button" class="side" data-do="log">기록</button>
+      <button type="button" class="side" data-do="home">처음으로</button>
+      <button type="button" class="main" data-do="close">닫기</button>`);
+  }
+
+  function showJobs(starting) {
+    openDialog(`<h2>${starting ? '우리 원정대' : '직업'}</h2>
+      <ul class="jobs">${state.players.map((p) => `<li>${icon(p.job)}<div><b>${esc(p.name)}</b> ${CONFIG.jobs[p.job].name}<p>${CONFIG.jobs[p.job].text}</p></div></li>`).join('')}</ul>
+      <button type="button" class="main" data-do="close">${starting ? '출발!' : '닫기'}</button>`);
   }
 
   function showLog() {
@@ -192,32 +207,21 @@
   }
 
   function showRules() {
+    const row = (name, title, text, cls) => `<li><span class="badge ${cls || ''}">${icon(name)}</span><div><b>${title}</b><p>${text}</p></div></li>`;
     const s = CONFIG.suits;
-    const p = CONFIG.players;
     openDialog(`<h2>규칙</h2>
-      <p>적을 차례로 물리치고 마지막 마왕을 쓰러뜨리면 모두 함께 이겨요.</p>
-      <h3>내 차례</h3>
-      <ol>
-        <li><b>카드 내기</b>: 1장, 같은 숫자 여러 장(합 ${CONFIG.sameNumberLimit} 이하), 또는 동료와 카드 1장. 패스해도 되지만, 다른 모두가 이어서 패스했다면 할 수 없어요.</li>
-        <li><b>속성 효과</b>: 낸 카드의 합만큼, 낸 속성이 모두 일어나요.</li>
-        <li><b>피해</b>: 낸 카드의 합만큼. 체력이 0 이하면 처치하고 같은 사람이 이어서 해요.</li>
-        <li><b>반격</b>: 적 공격력 이상이 되도록 손패를 버려요. 못 막으면 져요.</li>
-      </ol>
-      <h3>속성</h3>
-      <ul class="suits">
-        <li class="suit-fire"><b>${s.fire.name}</b> 피해 ${CONFIG.fireMultiplier}배</li>
-        <li class="suit-water"><b>${s.water.name}</b> 버린 카드를 섞어 뽑기 더미 아래로 되돌리기</li>
-        <li class="suit-wind"><b>${s.wind.name}</b> 나부터 돌아가며 한 장씩 뽑기</li>
-        <li class="suit-earth"><b>${s.earth.name}</b> 그 적의 공격력 줄이기 (계속 쌓임)</li>
+      <ul class="guide">
+        ${row('sword', '카드 내기', `1장, 같은 숫자 여러 장(합 ${CONFIG.sameNumberLimit}까지), 또는 +${CONFIG.allyValue} 카드와 1장`)}
+        ${row('shield', '막기', '적 공격력만큼 손패를 버려요. 못 막으면 져요')}
+        ${row('fire', s.fire.name, `피해 ${CONFIG.fireMultiplier}배`, 'suit-fire')}
+        ${row('water', s.water.name, '버린 카드를 뽑기 더미로', 'suit-water')}
+        ${row('wind', s.wind.name, '돌아가며 카드 뽑기', 'suit-wind')}
+        ${row('earth', s.earth.name, '적 공격력 낮추기', 'suit-earth')}
+        ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 돼요')}
+        ${row('star', '만능 카드', '면역을 풀고, 반격 없이 다음 차례를 정해요')}
+        ${row('heal', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번. 못 막을 때 손패를 새로 가득 뽑아요`)}
+        ${row('claw', '면역', '적은 자기 속성의 효과를 안 받아요. 숫자 피해는 받아요')}
       </ul>
-      <p>적에게는 자기와 같은 속성의 효과가 안 통해요. 숫자만큼의 피해는 들어가요.</p>
-      <h3>특별한 것</h3>
-      <ul>
-        <li><b>포섭</b>: 체력을 딱 0으로 만들면 그 적이 뽑기 더미 맨 위로 가요. (${CONFIG.tiers.filter((t) => t.value).map((t) => `${t.name} ${t.value}`).join(', ')})</li>
-        <li><b>만능 카드</b>: 적의 면역을 풀고, 반격 없이 다음 차례를 정해요. 한 장만 낼 수 있고 방어 값은 ${CONFIG.wildValue}이에요.</li>
-        <li><b>부활 토큰</b>: 모두 합쳐 ${CONFIG.reviveTokens}개. 반격을 못 막을 때 손패를 버리고 새로 가득 뽑아요.</li>
-      </ul>
-      <p>손패: ${Object.keys(p).map((n) => `${n}명 ${p[n].hand}장`).join(', ')}</p>
       <button type="button" class="main" data-do="close">닫기</button>`);
   }
 
@@ -226,16 +230,26 @@
     rules: showRules,
     log: showLog,
     undo,
-    menu: showSetup, // 진행 중인 판은 저장되어 있어 이어하기로 돌아올 수 있음
+    menu: showMenu,
+    jobs: () => showJobs(false),
+    home: () => { $('dialog').close(); showSetup(); }, // 진행 중인 판은 저장되어 있어 이어하기로 돌아올 수 있음
     close: () => $('dialog').close(),
     follow: () => { viewer = state.turn; render(); },
-    play: () => act({ type: 'play', cards: picked }),
+    play: () => act(suit ? { type: 'play', cards: picked, suit } : { type: 'play', cards: picked }),
     pass: () => act({ type: 'pass' }),
     defend: () => act({ type: 'defend', cards: picked }),
     revive: () => act({ type: 'revive' }),
+    arrange: () => act({ type: 'arrange', order: [...picked, ...E.scouted(state).map((c) => c.id).filter((id) => !picked.includes(id))] }),
+    ability: () => {
+      const { job } = state.players[state.turn];
+      if (job === 'scout') { act({ type: 'scout' }); return; }
+      const open = job === 'mage' ? 'mage' : 'give';
+      mode = mode ? null : open; // 다시 누르면 취소
+      suit = null;
+      render();
+    },
     again: () => { $('dialog').close(); start(state.players.length, state.players.map((p) => p.name)); },
-    retry: () => { $('dialog').close(); start(state.players.length, state.players.map((p) => p.name), state.seed); },
-    resume: () => { const s = store.get(SAVE_KEY); begin(s.state); log = s.log || []; elapsed = s.elapsed || 0; render(); },
+    resume: () => { const s = store.get(SAVE_KEY); begin(s.state); log = s.log || []; elapsed = s.elapsed || 0; lastPlay = s.lastPlay || null; render(); },
   };
 
   document.addEventListener('click', (ev) => {
@@ -244,10 +258,12 @@
     const d = b.dataset;
     if (d.card) {
       picked = picked.includes(d.card) ? picked.filter((id) => id !== d.card) : [...picked, d.card];
-      fresh = [];
+      fresh = []; mode = null; suit = null;
       render();
-    } else if (d.tab !== undefined) { viewer = Number(d.tab); fresh = []; render(); }
+    } else if (d.tab !== undefined) { viewer = Number(d.tab); resetPick(); render(); }
     else if (d.next !== undefined) act({ type: 'chooseNext', player: Number(d.next) });
+    else if (d.give !== undefined) act({ type: 'give', card: picked[0], player: Number(d.give) });
+    else if (d.suit) { suit = suit === d.suit ? null : d.suit; render(); }
     else if (d.do) COMMAND[d.do]();
   });
   document.addEventListener('change', (ev) => {
