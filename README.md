@@ -22,8 +22,8 @@
 | `js/stage.js` | 전장 화면 (나중에 큰 화면) |
 | `js/hand.js` | 손패 화면 (나중에 휴대폰) |
 | `js/app.js` | 입력, 저장, 되돌리기, 메뉴 |
-| `js/art.js`, `js/icons.js` | 그림 조각 |
-| `img/` | 산길 배경 |
+| `js/art.js`, `js/icons.js` | 그림 조립, 아이콘 |
+| `img/` | 산길 배경, 적 전신 그림(`img/foes/`) |
 | `tests/engine.test.js` | 규칙 자동 검사: `node --test` |
 | `tests/simulate.js` | 자동 플레이로 승률과 시간 확인: `node tests/simulate.js 3000` |
 | `tools/` | 그림, 배경, 한 파일 버전을 만드는 도구 (게임 실행에는 필요 없음) |
@@ -36,5 +36,6 @@
 - [ ] 5단계 연출, 효과음, 밸런스
 
 ## 출처
-- 그림: [game-icons.net](https://game-icons.net) (Lorc, Delapouite 외), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 색과 크기를 바꿔 사용
+- 적 그림: [The Battle for Wesnoth](https://www.wesnoth.org/) (doofus-01, Emilien Rotival 외). 색을 바꾸고 다듬었으며 `img/foes/`의 그림은 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). 파일별 원본과 작가는 `img/foes/CREDITS.md`
+- 아이콘: [game-icons.net](https://game-icons.net) (Lorc, Delapouite 외), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 색과 크기를 바꿔 사용
 - 글꼴: [Hahmlet](https://github.com/hyper-type/hahmlet) (SIL Open Font License, `fonts/OFL-Hahmlet.txt`)

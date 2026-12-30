@@ -5,8 +5,8 @@ import json, sys
 USE = {
     # 속성
     'fire': 'flame', 'water': 'water-drop', 'wind': 'whirlwind', 'earth': 'peaks', 'electric': 'power-lightning',
-    # 특수 카드의 추가 효과
-    'fx-fire': 'spiky-explosion', 'fx-water': 'water-recycling', 'fx-wind': 'card-draw', 'fx-earth': 'stone-wall', 'fx-electric': 'lightning-arc',
+    # 추가 효과
+    'heal': 'recycle', 'draw': 'card-draw', 'guard': 'stone-wall', 'stun': 'broken-axe',
     # 스킬, 동료
     'wild': 'polar-star', 'ally': 'shaking-hands',
     # 상태
@@ -14,9 +14,7 @@ USE = {
     # 직업
     'knight': 'visored-helm', 'guardian': 'swords-emblem', 'cleric': 'holy-grail', 'rogue': 'hood', 'archer': 'high-shot', 'hunter': 'wolf-trap', 'smith': 'anvil',
     'bard': 'lyre', 'mage': 'pointy-hat', 'shaman': 'totem-mask', 'commander': 'rally-the-troops', 'scout': 'spyglass', 'alchemist': 'standing-potion', 'gambler': 'rolling-dices',
-    # 적
-    'minion-fire': 'spark-spirit', 'minion-water': 'fish-monster', 'minion-wind': 'harpy', 'minion-earth': 'scorpion', 'minion-electric': 'wolf-head',
-    'general-fire': 'wyvern', 'general-water': 'sea-dragon', 'general-wind': 'griffin-symbol', 'general-earth': 'rock-golem', 'general-electric': 'gargoyle',
+    # 원정 길 끝의 마왕 표시 (적 그림은 tools/build-foes.py)
     'boss': 'crowned-skull',
     # 원정대
     'party-1': 'swordman', 'party-2': 'bowman', 'party-3': 'pikeman', 'party-4': 'swordwoman', 'party-5': 'robe',

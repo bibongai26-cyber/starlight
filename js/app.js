@@ -3,7 +3,7 @@
 (function (root) {
   const CONFIG = root.SE_CONFIG;
   const E = root.SE_ENGINE;
-  const SAVE_KEY = 'starlight/v3';
+  const SAVE_KEY = 'starlight/v4';
   const PREF_KEY = 'starlight/setup';
   const { icon } = root.SE_ART;
   const $ = (id) => document.getElementById(id);
@@ -124,33 +124,33 @@
   // 무슨 일이 있었는지 한 줄로 (손패 내용은 말하지 않음)
   function cardName(c) {
     if (c.kind === 'skill') return CONFIG.skills[c.skill].name;
-    const s = CONFIG.suits[c.suit];
-    return c.kind === 'ally' ? `${s.name} 동료` : c.kind === 'enemy' ? `${c.name}(${c.value})` : c.kind === 'special' ? `${s.effect} ${c.value}` : `${s.name} ${c.value}`;
+    if (c.kind === 'enemy') return `${c.name} ${c.value}`;
+    const fx = c.effect ? CONFIG.effects[c.effect].name : '';
+    return c.suit ? `${CONFIG.suits[c.suit].name} ${c.value}${fx ? `(${fx})` : ''}` : fx;
   }
+  const helpText = (list) => list.map((h) => ` ${esc(state.players[h.player].name)}의 <b>${cardName(h.card)}</b> 지원!`).join('');
   function describe(e) {
     const name = (i) => esc(state.players[i].name);
     const who = e.player === undefined ? '' : esc(josa(state.players[e.player].name, '이', '가'));
     switch (e.type) {
-      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b>${e.suit ? ` (${CONFIG.suits[e.suit].name} 속성으로)` : ''} 카드를 냈다.${e.assists.map((h) => ` ${name(h.player)}의 <b>${cardName(h.card)}</b> 지원!`).join('')}`;
+      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b>${e.suit ? ` (${CONFIG.suits[e.suit].name} 속성으로)` : ''} 카드를 냈다.${helpText(e.assists)}`;
       case 'pass': return `${who} 패스했다.`;
       case 'give': return `${who} ${name(e.to)}에게 카드 1장을 줬다.`;
       case 'arrange': return `${who} 다음 카드를 미리 봤다.`;
       case 'hex': return `${who} 적의 속성을 바꿨다: <b>${CONFIG.suits[e.suit].name}</b>.`;
       case 'brew': return `${who} 카드 1장을 바꿨다.`;
       case 'gamble': return `${who} 손패를 모두 바꿨다.`;
-      case 'blocked': return `${josa(CONFIG.suits[e.suit].effect, '은', '는')} 안 통했다.`;
       case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로.` : '';
       case 'draw': return e.draws.length ? `카드 ${e.draws.length}장을 뽑았다.` : '';
       case 'shield': return `적 공격력 ${e.attack}.`;
-      case 'stun': return '적이 감전됐다.';
+      case 'stun': return '적의 반격이 약해졌다.';
       case 'damage': return `피해 <b>${e.amount}</b>.`;
       case 'recruited': return `<b>${esc(e.enemy)}</b> 포섭!`;
       case 'defeated': return `<b>${esc(e.enemy)}</b> 처치!`;
       case 'enemy': return `다음 적은 <b>${esc(e.enemy)}</b>.`;
-      case 'immunityOff': return `적의 면역이 풀렸다.${e.restored ? ` 막혔던 방벽 ${e.restored}도 적용.` : ''}`;
       case 'noCounter': return '적은 반격하지 못했다.';
       case 'counter': return `적의 반격 ${e.attack}!`;
-      case 'defend': return e.cards.length ? `${who} ${e.cards.length}장으로 막았다.` : `${who} 카드 없이 막았다.`;
+      case 'defend': return `${who} ${e.cards.length ? `${e.cards.length}장으로` : '카드 없이'} 막았다.${helpText(e.assists)}`;
       case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
       case 'over': return e.result === 'win' ? '원정 성공!' : '원정 실패.';
       default: return '';
@@ -160,8 +160,9 @@
   // ---------- 그리기 ----------
   function render() {
     const plan = state.phase === 'play' && picked.length ? E.preview(state, picked, { suit, assists: helpers }) : null;
+    const defense = state.phase === 'defend' ? E.defensePlan(state, picked, helpers) : null;
     const view = {
-      state, config: CONFIG, viewer, picked, fresh, plan, mode, suit, helpers,
+      state, config: CONFIG, viewer, picked, fresh, plan, defense, mode, suit, helpers,
       canUndo: history.length > 0, last: lastPlay,
     };
     const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
@@ -239,16 +240,15 @@
       <h3>카드</h3>
       <ul class="guide">
         ${row('fire', '일반', '속성과 숫자만 있는 카드', 'paper')}
-        ${row('ally', '동료', `다른 사람 차례에만, 한 사람이 1장씩. 값 ${CONFIG.deck.ally[0]}에 추가 효과`, 'ally')}
+        ${row('heal', '특수', '속성과 숫자에 추가 효과가 하나 더', 'suit-fire')}
+        ${row('ally', '동료', '다른 사람이 낼 때나 막을 때, 한 사람이 한 차례에 1장. 숫자 1~3, 또는 피해 없는 효과', 'ally')}
         ${row('wild', `스킬: ${CONFIG.skills.wild.name}`, CONFIG.skills.wild.text, 'skill')}
       </ul>
-      <h3>특수 카드의 추가 효과</h3>
-      <ul class="guide">
-        ${Object.entries(CONFIG.suits).map(([id, s]) => row(`fx-${id}`, `${s.name}: ${s.effect}`, s.text, `suit-${id}`)).join('')}
-      </ul>
-      <p class="fine">효과의 크기는 함께 낸 카드의 합계. 적과 같은 속성의 추가 효과는 안 통한다.</p>
+      <h3>추가 효과</h3>
+      <ul class="guide">${Object.entries(CONFIG.effects).map(([id, e]) => row(id, e.name, e.text)).join('')}</ul>
+      <p class="fine">크기는 함께 낸 카드의 합계. 막을 때는 막은 카드의 합계.</p>
       <button type="button" class="main" data-do="close">닫기</button>
-      <p class="fine">그림: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0)</p>`);
+      <p class="fine">적 그림: <a href="https://www.wesnoth.org" target="_blank" rel="noopener">The Battle for Wesnoth</a>의 doofus-01, Emilien Rotival 외, 색 수정 (CC BY-SA 4.0)<br>아이콘: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0)</p>`);
   }
 
   // ---------- 입력 ----------
@@ -263,7 +263,7 @@
     follow: () => { viewer = state.turn; render(); },
     play: () => act({ type: 'play', cards: picked, ...(suit ? { suit } : {}), ...(helpers.length ? { assists: helpers } : {}) }),
     pass: () => act({ type: 'pass' }),
-    defend: () => act({ type: 'defend', cards: picked }),
+    defend: () => act({ type: 'defend', cards: picked, ...(helpers.length ? { assists: helpers } : {}) }),
     revive: () => act({ type: 'revive' }),
     arrange: () => act({ type: 'arrange', order: [...picked, ...E.scouted(state).map((c) => c.id).filter((id) => !picked.includes(id))] }),
     ability: () => {
@@ -290,7 +290,7 @@
       const alone = state.phase === 'play' && [d.card, ...picked].some((id) => !E.usable(cardOf(id))); // 동료 카드는 능력용으로 한 장만 고름
       if (picked.includes(d.card)) picked = picked.filter((id) => id !== d.card);
       else picked = alone ? [d.card] : [...picked, d.card];
-      if (!picked.length || cardOf(picked[0]).kind === 'skill') helpers = [];
+      if (state.phase === 'play' && (!picked.length || cardOf(picked[0]).kind === 'skill')) helpers = [];
       fresh = []; mode = null; suit = null;
       render();
     } else if (d.tab !== undefined) { viewer = Number(d.tab); resetPick(); render(); }

@@ -9,11 +9,11 @@ const E = require('../js/engine.js');
 function mulberry(a) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const EFFECT = { fire: 1.2, water: 1.15, wind: 1.4, earth: 1.2, electric: 1.1 };
+const EFFECT = { heal: 1.15, draw: 1.4, guard: 1.2, stun: 1.1 };
 function worth(c) {
   if (c.kind === 'skill') return 7;
-  if (c.kind === 'ally') return 3.5;
-  return 1.5 + c.value * (c.kind === 'normal' ? 0.95 : EFFECT[c.suit]);
+  if (c.kind === 'ally') return c.effect ? 4.5 : 1.5 + c.value;
+  return 1.5 + c.value * (c.effect ? EFFECT[c.effect] : 0.95);
 }
 
 function subsets(hand) {
@@ -30,15 +30,35 @@ function sets(s) {
   for (const group of Object.values(byValue)) out.push(...subsets(group));
   return out.filter((x) => !E.playError(s, x));
 }
+// 막기: 가장 아깝지 않은 조합. 동료 카드는 한 장까지, 그래도 안 되면 여러 장까지 찾는다
 function bestDefense(s) {
-  const need = E.counterOf(s) - E.defenseBonus(s, s.turn);
-  let best = []; let cost = need <= 0 ? 0 : Infinity;
-  for (const set of subsets(s.players[s.turn].hand.filter(E.usable))) {
-    if (E.sum(set) < need) continue;
-    const c = set.reduce((n, x) => n + worth(x), 0);
-    if (c < cost) { cost = c; best = set; }
+  const own = [[], ...subsets(s.players[s.turn].hand.filter(E.usable))].map((set) => ({ set, sum: E.sum(set), cost: set.reduce((n, x) => n + worth(x), 0) }));
+  const bonus = E.defenseBonus(s, s.turn);
+  const atk = E.attackOf(E.enemyOf(s));
+  const half = s.rules.stunMultiplier;
+  const options = E.assistOptions({ ...s, phase: 'defend' });
+  const extra = (h) => (s.players[h.player].job === 'bard' ? s.rules.jobs.bard.bonus : 0);
+  let best = null;
+  const tryWith = (help) => {
+    let got = bonus; let size = 0; let cost = 0; const fx = {};
+    for (const h of help) { size += h.card.value + extra(h); if (h.card.suit) got += h.card.value + extra(h); else fx[h.card.effect] = true; cost += worth(h.card); }
+    for (const o of own) {
+      const total = o.sum + size;
+      const need = Math.floor(Math.max(0, atk - (fx.guard ? total : 0)) * (s.stunned || fx.stun ? half : 1));
+      if (o.sum + got < need) continue;
+      const gain = (fx.guard ? Math.min(total, atk) * 1.4 : 0) + (fx.draw ? total * 1.2 : 0) + (fx.heal ? Math.min(total, s.discard.length) * 0.7 : 0);
+      const c = o.cost + cost - gain;
+      if (!best || c < best.c) best = { c, a: { type: 'defend', cards: o.set.map((x) => x.id), assists: help.map((h) => ({ player: h.player, card: h.card.id })) } };
+    }
+  };
+  tryWith([]);
+  for (const h of options) tryWith([h]);
+  if (!best) {
+    let combos = [[]];
+    for (const h of options) combos = combos.flatMap((l) => (l.some((q) => q.player === h.player) ? [l] : [l, [...l, h]]));
+    combos.filter((l) => l.length > 1).forEach(tryWith);
   }
-  return { type: 'defend', cards: best.map((x) => x.id) };
+  return best.a;
 }
 function bestNext(s) {
   let who = 0; let top = -1;
@@ -52,7 +72,7 @@ function score(s) {
   s.enemies.forEach((e, i) => {
     v += 1.35 * (e.maxHp - Math.max(0, e.hp));
     if (e.outcome) v += 14 + (e.outcome === 'recruited' ? 8 : 0);
-    if (i === s.enemyIndex) v += 2.2 * Math.min(e.shield, e.baseAtk) * Math.min(1, e.hp / 12) + (e.immune ? 0 : 3);
+    if (i === s.enemyIndex) v += 2.2 * Math.min(e.shield, e.baseAtk) * Math.min(1, e.hp / 12) ;
   });
   for (const p of s.players) { for (const x of p.hand) v += worth(x); v -= Math.max(0, 11 - E.guardValue(p.hand)) * 0.8; }
   return v + Math.min(s.deck.length, 16) * 1.3;
@@ -104,8 +124,8 @@ function choose(s, rnd, slip) {
 
   options.sort((x, y) => y.v - x.v);
   const ranked = [...options.slice(0, 6).map((o) => withAssists(blind, o)), ...options.slice(6)].sort((x, y) => y.v - x.v);
-  // 정찰병: 순풍으로 뽑기 직전에 순서를 정한다
-  if (job === 'scout' && ranked[0].a.cards && E.preview(s, ranked[0].a.cards, ranked[0].a).active?.includes('wind')) return { type: 'scout' };
+  // 정찰병: 보급으로 뽑기 직전에 순서를 정한다
+  if (job === 'scout' && ranked[0].a.cards && E.preview(s, ranked[0].a.cards, ranked[0].a).active?.includes('draw')) return { type: 'scout' };
   const k = rnd() < slip ? Math.min(ranked.length, 4) : 1; // 가끔 차선책을 고름
   return ranked[Math.floor(rnd() * k)].a;
 }

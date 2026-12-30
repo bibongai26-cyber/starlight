@@ -2,7 +2,7 @@
  * 손패 내용은 절대 그리지 않습니다. (3단계에서 모두가 보는 화면) */
 (function (root) {
   const E = root.SE_ENGINE;
-  const { icon, monster, party } = root.SE_ART;
+  const { icon, foe, foeFlies, party } = root.SE_ART;
 
   // 원정 길: 산길의 이정표. 처치하면 지나온 길이 되고, 포섭하면 깃발 색이 바뀐다
   const PATH = [[14, 40], [60, 27], [106, 38], [152, 20], [198, 32], [244, 16], [304, 24]];
@@ -26,15 +26,16 @@
   // 방금 낸 카드: 작은 카드 그림으로만 보여 준다
   function mini(card, suit) {
     if (card.kind === 'skill') return `<span class="mini skill">${icon(card.skill)}</span>`;
+    if (card.kind === 'ally') return `<span class="mini ally ${card.suit ? `suit-${card.suit}` : ''}">${card.suit ? card.value : ''}${icon(card.effect || card.suit)}</span>`;
     const s = suit || card.suit;
-    return `<span class="mini ${card.kind} suit-${s}">${card.kind === 'ally' ? icon('ally') : card.value}${icon(s)}</span>`;
+    return `<span class="mini ${card.kind} suit-${s}">${card.value}${icon(s)}</span>`;
   }
   function lastPlay(last) {
     if (!last) return '';
     if (last.pass) return '<span class="chip">패스</span>';
     const chip = (name, n) => (n ? `<span class="chip">${icon(name)}${n}</span>` : '');
     return last.cards.map((c) => mini(c, last.suit)).join('') + (last.assists || []).map((h) => mini(h.card)).join('')
-      + chip('fx-water', last.heal) + chip('fx-wind', last.draw);
+      + chip('heal', last.heal) + chip('draw', last.draw);
   }
 
   function render(el, view) {
@@ -63,7 +64,7 @@
           <span role="img" aria-label="버린 더미 ${state.discard.length}장">${icon('discard')}${state.discard.length}</span>
           <span class="${state.reviveTokens ? 'token' : 'spent'}" role="img" aria-label="부활 토큰 ${state.reviveTokens}개">${icon('revive')}${state.reviveTokens}</span>
         </div>
-        <div class="monster-wrap ${enemy.tier}" id="monster">${monster(enemy.tier, enemy.art)}</div>
+        <div class="monster-wrap ${enemy.tier} ${foeFlies(enemy.tier, enemy.art) ? 'fly' : ''}" id="monster"></div>
         ${party(state.players.length, state.turn)}
         <div class="ledge"></div>
       </div>
@@ -79,11 +80,11 @@
             <span class="atk" role="img" aria-label="공격력 ${atk}">${icon('attack')}${atk}</span>
             <span class="rel up" role="img" aria-label="${S[strong].name}에 약함" title="${S[strong].name}에 약함">▲<span class="dot suit-${strong}">${icon(strong)}</span></span>
             <span class="rel down" role="img" aria-label="${S[weak].name}에 강함" title="${S[weak].name}에 강함">▼<span class="dot suit-${weak}">${icon(weak)}</span></span>
-            ${enemy.immune ? `<span class="rel" role="img" aria-label="${S[enemy.suit].effect} 안 통함" title="${S[enemy.suit].effect} 안 통함"><span class="dot suit-${enemy.suit}">${icon(`fx-${enemy.suit}`, 'no')}</span></span>` : ''}
           </div>
         </div>
         <div class="last">${lastPlay(last)}</div>
       </div>`;
+    el.querySelector('#monster').append(foe(enemy.tier, enemy.art));
   }
 
   // 피해 숫자 띄우기

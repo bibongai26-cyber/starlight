@@ -3,18 +3,19 @@
  *   createGame(config, { players, names, seed, first, jobs }) → state
  *   apply(state, action)                → { state, events }  (원본 state는 그대로)
  *   preview(state, cardIds, options)    → 내기 전 예상 결과. options: { suit, assists }
+ *   defensePlan(state, cardIds, assists) → 막기 전 예상 결과
  * state는 JSON으로 저장할 수 있어 3단계에서 그대로 동기화에 쓸 수 있습니다.
  *
  * 카드 종류 (card.kind)
- *   normal  일반: 속성과 숫자만        special 특수: 속성, 숫자, 속성의 추가 효과
- *   skill   스킬: card.skill 로 구분    ally    동료: 다른 사람 차례에만, 추가 효과 있음
- *   enemy   포섭한 적: 특수 카드처럼 씀
+ *   normal  일반: 속성과 숫자          special 특수: 속성, 숫자, 추가 효과(effect). 효과는 속성과 별개
+ *   skill   스킬: card.skill 로 구분    enemy   포섭한 적: 큰 숫자의 일반 카드
+ *   ally    동료: 다른 사람 차례에만. 숫자(속성, 값 1~3) 또는 효과(effect, 값 0, 속성 없음)
  *
  * action 종류
  *   { type:'play', cards:[id], assists?:[{ player, card }], suit? }
- *        assists 동료들이 보태는 동료 카드(한 사람 1장), suit 마법사가 바꾼 속성
+ *        assists 동료들이 보태는 동료 카드(한 사람이 한 차례에 1장), suit 마법사가 바꾼 속성
  *   { type:'pass' }
- *   { type:'defend', cards:[id] }
+ *   { type:'defend', cards:[id], assists? }
  *   { type:'chooseNext', player }        별빛 카드 뒤 다음 차례 지정
  *   { type:'revive' }                    부활 토큰 사용
  *   { type:'give', card, player }        지휘관
@@ -26,7 +27,7 @@
  * phase: play | defend | chooseNext | scout | crisis | over
  */
 (function (root) {
-  const SCHEMA = 3;
+  const SCHEMA = 4;
 
   // ---------- 난수 (state.rng에 저장되어 같은 시드면 같은 판) ----------
   function rand(state) {
@@ -50,20 +51,29 @@
     ...s,
     players: s.players.map((p) => ({ ...p, hand: p.hand.slice() })),
     enemies: s.enemies.map((e) => ({ ...e })),
-    deck: s.deck.slice(), discard: s.discard.slice(), played: s.played.slice(),
+    deck: s.deck.slice(), discard: s.discard.slice(), played: s.played.slice(), assisted: s.assisted.slice(),
     stats: { ...s.stats },
   });
   const sum = (cards) => cards.reduce((n, c) => n + c.value, 0);
   const fail = (msg) => { throw new Error(msg); };
 
   // ---------- 준비 ----------
-  function buildDeck(config, setup) {
+  // { heal: 2, draw: 1 } → ['heal', 'heal', 'draw']
+  const spread = (counts) => Object.entries(counts).flatMap(([key, n]) => Array(n).fill(key));
+
+  function buildDeck(state, config, setup) {
     const deck = [];
-    for (const suit of Object.keys(config.suits)) {
-      for (const kind of ['normal', 'special', 'ally']) {
-        config.deck[kind].forEach((value, i) => deck.push({ id: `${kind}-${suit}-${value}-${i}`, kind, suit, value }));
-      }
-    }
+    const suits = Object.keys(config.suits);
+    const { normal, special, ally } = config.deck;
+    for (const suit of suits) normal.forEach((value, i) => deck.push({ id: `normal-${suit}-${value}-${i}`, kind: 'normal', suit, value }));
+    // 특수: 효과는 속성과 별개로 매판 무작위로 붙는다
+    const effects = shuffle(state, spread(special.effects));
+    if (effects.length !== suits.length * special.values.length) fail('config.deck.special 의 효과 장수 합이 특수 카드 수와 달라요.');
+    for (const suit of suits) special.values.forEach((value, i) => deck.push({ id: `special-${suit}-${value}-${i}`, kind: 'special', suit, value, effect: effects.pop() }));
+    // 동료: 숫자 카드의 속성은 골고루 돌아가며
+    const order = shuffle(state, suits.slice());
+    spread(ally.normal).forEach((value, i) => deck.push({ id: `ally-${i}`, kind: 'ally', suit: order[i % order.length], value: Number(value) }));
+    spread(ally.effects).forEach((effect, i) => deck.push({ id: `ally-${effect}-${i}`, kind: 'ally', suit: null, value: 0, effect }));
     for (const [skill, count] of Object.entries(setup.skills)) {
       for (let i = 1; i <= count; i++) deck.push({ id: `skill-${skill}-${i}`, kind: 'skill', skill, suit: null, value: 0 });
     }
@@ -82,8 +92,7 @@
           name: config.enemyNames[tier.id][suit],
           maxHp: setup.hp[t], hp: setup.hp[t], baseAtk: setup.atk[t], value: tier.value,
           shield: 0,        // 방벽으로 줄인 공격력 (적용 중)
-          blockedShield: 0, // 면역 때문에 막힌 방벽 값 (별빛 카드를 내면 적용)
-          immune: config.immunity, outcome: null, // outcome: null | 'defeated' | 'recruited'
+          outcome: null,    // null | 'defeated' | 'recruited'
         });
       }
     }
@@ -102,22 +111,21 @@
       rules: {
         handLimit: setup.hand, beats,
         affinity: copy(config.affinity),
-        fireMultiplier: config.fireMultiplier,
         stunMultiplier: config.stunMultiplier,
-        sameNumberLimit: config.sameNumberLimit,
         abilityPer: config.abilityPer,
         jobs: copy(config.jobs),
       },
       players: [], deck: [], discard: [], played: [],
       enemies: [], enemyIndex: 0,
       turn: 0, phase: 'play', crisis: null, passStreak: 0,
-      stunned: false,      // 감전: 이번 차례의 반격만 약해짐
+      stunned: false,      // 약화: 이번 차례의 반격만 약해짐
+      assisted: [],        // 이번 차례에 동료 카드를 이미 보탠 사람
       reviveTokens: config.reviveTokens,
       result: null,        // null | 'win' | 'lose'
       stats: { turns: 0, damage: 0, recruited: 0, passes: 0 },
     };
     state.enemies = buildEnemies(state, config, setup);
-    state.deck = shuffle(state, buildDeck(config, setup)); // deck[0]이 맨 위
+    state.deck = shuffle(state, buildDeck(state, config, setup)); // deck[0]이 맨 위
     // 직업은 겹치지 않게 무작위. opt.jobs로 직접 정하거나 false로 끌 수 있음
     const jobs = opt.jobs || (opt.jobs === false ? [] : shuffle(state, Object.keys(config.jobs)));
     for (let i = 0; i < count; i++) {
@@ -139,7 +147,6 @@
   const canPass = (state) => state.phase === 'play' && state.passStreak < state.players.length - 1;
 
   const usable = (card) => card.kind !== 'ally';                 // 자기 차례에 쓸 수 있는 카드
-  const hasEffect = (card) => card.kind !== 'normal' && card.kind !== 'skill';
   const guardValue = (cards) => sum(cards.filter(usable));        // 막는 데 쓸 수 있는 합
 
   const jobRule = (state, player, job) => (state.players[player].job === job ? state.rules.jobs[job] : null);
@@ -161,7 +168,7 @@
   }
   function multiplier(state, player, suit) {
     const a = affinity(state, suit, enemyOf(state).suit);
-    if (a === 'strong') return (jobRule(state, player, 'hunter') || state.rules.affinity).strong;
+    if (a === 'strong') return state.rules.affinity.strong;
     if (a === 'weak') return state.players[player].job === 'archer' ? 1 : state.rules.affinity.weak;
     return 1;
   }
@@ -194,20 +201,20 @@
     if (cards.length === 1) return null;
     if (cards.some((c) => c.kind === 'skill')) return '스킬 카드는 한 장만 낼 수 있어요.';
     if (cards.some((c) => c.value !== cards[0].value)) return '같은 숫자끼리만 함께 낼 수 있어요.';
-    const limit = state.rules.sameNumberLimit;
-    if (limit && sum(cards) > limit) return `같은 숫자는 합이 ${limit} 이하여야 해요.`;
     return null;
   }
 
-  /** 지금 보탤 수 있는 동료 카드 목록: [{ player, card }] */
+  /** 지금 보탤 수 있는 동료 카드 목록: [{ player, card }]. 낼 때와 막을 때 모두, 한 사람이 한 차례에 1장 */
   function assistOptions(state) {
-    if (state.phase !== 'play') return [];
-    return state.players.flatMap((p, player) => (player === state.turn ? [] : p.hand.filter((c) => c.kind === 'ally').map((card) => ({ player, card }))));
+    if (state.phase !== 'play' && state.phase !== 'defend') return [];
+    return state.players.flatMap((p, player) => (player === state.turn || state.assisted.includes(player) ? []
+      : p.hand.filter((c) => c.kind === 'ally').map((card) => ({ player, card }))));
   }
+  // value: 음유시인까지 더한 값. 효과 카드의 값은 효과 크기에만 더해지고 피해나 방어에는 안 들어간다
   function readAssists(state, list) {
-    const seen = new Set();
+    const seen = new Set(state.assisted);
     return (list || []).map(({ player, card: id }) => {
-      if (player === state.turn || !state.players[player] || seen.has(player)) fail('동료 카드는 한 사람이 한 장씩만 보탤 수 있어요.');
+      if (player === state.turn || !state.players[player] || seen.has(player)) fail('동료 카드는 한 사람이 한 차례에 한 장만 보탤 수 있어요.');
       seen.add(player);
       const card = state.players[player].hand.find((c) => c.id === id);
       if (!card || card.kind !== 'ally') fail('동료 카드가 아니에요.');
@@ -232,29 +239,58 @@
 
     // 피해: 카드마다 상성을 따로 계산해 더하고, 마지막에 올림
     const smith = (jobRule(state, me, 'smith') || { bonus: 0 }).bonus;
+    const hunter = (jobRule(state, me, 'hunter') || { bonus: 0 }).bonus;
     let power = 0;
     for (const c of cards) power += c.value * multiplier(state, me, suit || c.suit) + (c.kind === 'normal' ? smith : 0);
-    for (const h of helpers) power += h.value * multiplier(state, h.player, h.card.suit);
+    for (const h of helpers) if (h.card.suit) power += h.value * multiplier(state, h.player, h.card.suit);
+    if (cards.some((c) => affinity(state, suit || c.suit, enemy.suit) === 'strong')) power += hunter;
 
-    // 추가 효과: 낸 카드의 합계(동료 카드 포함)만큼, 함께 낸 추가 효과가 모두 일어남
-    const total = sum(cards) + helpers.reduce((n, h) => n + h.value, 0);
-    const effects = new Set([
-      ...cards.filter(hasEffect).map((c) => c.suit), // 마법사는 속성(상성)만 바꾸고 추가 효과는 그대로
-      ...helpers.map((h) => h.card.suit),
-    ]);
-    const all = suitsOf(state).filter((s) => effects.has(s));
-    const active = all.filter((s) => !(enemy.immune && enemy.suit === s));
-    const damage = Math.ceil(power * (active.includes('fire') ? state.rules.fireMultiplier : 1));
+    const damage = Math.ceil(power);
     const hpAfter = enemy.hp - damage;
     const over = (jobRule(state, me, 'rogue') || { over: 0 }).over;
-    const atkAfter = Math.max(0, attackOf(enemy) - (active.includes('earth') ? total : 0));
+    const fx = effectPlan(state, [...cards, ...helpers.map((h) => h.card)], sum(cards) + helpers.reduce((n, h) => n + h.value, 0));
+    return { ...fx, damage, hpAfter, outcome: hpAfter > 0 ? null : -hpAfter <= over ? 'recruited' : 'defeated', helpers };
+  }
+
+  // 추가 효과: 카드에 붙은 효과가 종류마다 한 번씩, 합계(total)만큼 일어난다
+  function effectPlan(state, cards, total) {
+    const active = Object.keys(EFFECT).filter((e) => cards.some((c) => c.effect === e));
+    const atk = Math.max(0, attackOf(enemyOf(state)) - (active.includes('guard') ? total : 0));
     return {
-      total, damage, hpAfter, active, blocked: all.filter((s) => !active.includes(s)),
-      heal: active.includes('water') ? total + (jobRule(state, me, 'cleric') || { bonus: 0 }).bonus : 0,
-      counter: Math.floor(atkAfter * (active.includes('electric') ? state.rules.stunMultiplier : 1)),
-      outcome: hpAfter > 0 ? null : -hpAfter <= over ? 'recruited' : 'defeated',
-      helpers,
+      total, active,
+      heal: active.includes('heal') ? total + (jobRule(state, state.turn, 'cleric') || { bonus: 0 }).bonus : 0,
+      counter: Math.floor(atk * (state.stunned || active.includes('stun') ? state.rules.stunMultiplier : 1)),
     };
+  }
+
+  /** 막기 예상: { got 방어 합, counter 막아야 할 공격, ok, active, heal, total } */
+  function defensePlan(state, ids, assists) {
+    const cards = pick(state.players[state.turn].hand, ids);
+    if (!cards.every(usable)) fail('내 동료 카드로는 막을 수 없어요.');
+    const helpers = readAssists(state, assists);
+    const guard = sum(cards) + helpers.reduce((n, h) => n + (h.card.suit ? h.value : 0), 0);
+    // 버린 내 카드의 추가 효과는 일어나지 않고, 동료가 보탠 효과만 일어난다
+    const fx = effectPlan(state, helpers.map((h) => h.card), sum(cards) + helpers.reduce((n, h) => n + h.value, 0));
+    const got = guard + defenseBonus(state, state.turn);
+    return { ...fx, got, ok: got >= fx.counter, helpers };
+  }
+
+  /** 손패를 다 쓰고 동료들이 모두 도우면 막을 수 있는지 */
+  function canDefend(state) {
+    const mine = state.players[state.turn].hand.filter(usable);
+    if (sum(mine) + defenseBonus(state, state.turn) >= counterOf(state)) return true;
+    const ids = mine.map((c) => c.id);
+    // 사람마다 쓸모 있는 카드만: 가장 큰 숫자, 방벽, 약화
+    const byPlayer = new Map();
+    for (const { player, card } of assistOptions({ ...state, phase: 'defend' })) {
+      const key = card.suit ? 'number' : card.effect;
+      if (key === 'heal' || key === 'draw') continue;
+      const best = byPlayer.get(player) || byPlayer.set(player, {}).get(player);
+      if (!best[key] || best[key].value < card.value) best[key] = card;
+    }
+    const list = [...byPlayer].map(([player, best]) => Object.values(best).map((c) => ({ player, card: c.id })));
+    const search = (i, chosen) => (i === list.length ? chosen.length > 0 && defensePlan(state, ids, chosen).ok : list[i].some((h) => search(i + 1, [...chosen, h])));
+    return search(0, []);
   }
 
   /** 정찰병이 보고 있는 카드 (본인에게만 보여 줄 것) */
@@ -271,6 +307,7 @@
     state.turn = player;
     state.phase = 'play';
     state.stunned = false;
+    state.assisted = [];
     events.push({ type: 'turn', player });
     checkStuck(state, events);
   }
@@ -309,45 +346,24 @@
       return;
     }
     events.push({ type: 'counter', player: state.turn, attack: atk });
-    if (guardValue(state.players[state.turn].hand) + defenseBonus(state, state.turn) < atk) enterCrisis(state, 'counter', events);
-    else state.phase = 'defend';
+    if (canDefend(state)) state.phase = 'defend';
+    else enterCrisis(state, 'counter', events);
   }
 
   // 스킬 카드. 새 스킬은 여기에 추가하고 config.skills 와 players.*.skills 에 장수를 적는다.
   const SKILL = {
-    wild(state, enemy, events) {
-      events.push({ type: 'immunityOff', restored: enemy.blockedShield });
-      enemy.immune = false;
-      enemy.shield += enemy.blockedShield;
-      enemy.blockedShield = 0;
-      state.phase = 'chooseNext';
-    },
+    wild(state) { state.phase = 'chooseNext'; },
   };
 
-  function resolvePlay(state, cards, action, events) {
-    const enemy = enemyOf(state);
-    const plan = preview(state, action.cards, action);
-    const helpers = plan.helpers || [];
-    const me = state.players[state.turn];
-    me.hand = me.hand.filter((c) => !cards.includes(c));
-    for (const h of helpers) state.players[h.player].hand = state.players[h.player].hand.filter((c) => c !== h.card);
-    state.played.push(...cards, ...helpers.map((h) => h.card));
-    state.passStreak = 0;
-    state.stats.turns++;
-    events.push({ type: 'play', player: state.turn, cards, suit: action.suit || null, assists: helpers.map(({ player, card }) => ({ player, card })) });
-
-    if (plan.skill) { SKILL[plan.skill](state, enemy, events); return; }
-
-    for (const suit of plan.blocked) events.push({ type: 'blocked', suit });
-
-    // 추가 효과 순서: 회복 → 순풍 → 방벽 → 감전 → 피해(폭발 포함)
-    if (plan.active.includes('water')) {
+  // 추가 효과의 동작. 일어나는 순서대로 적는다. plan 은 effectPlan 의 결과
+  const EFFECT = {
+    heal(state, plan, events) {
       shuffle(state, state.discard);
       const back = state.discard.splice(0, plan.heal);
       state.deck.push(...back);
       events.push({ type: 'heal', count: back.length });
-    }
-    if (plan.active.includes('wind')) {
+    },
+    draw(state, plan, events) {
       const draws = [];
       let i = state.turn;
       let fullInRow = 0;
@@ -359,17 +375,41 @@
         i = (i + 1) % state.players.length;
       }
       events.push({ type: 'draw', draws });
-    }
-    if (plan.active.includes('earth')) {
+    },
+    guard(state, plan, events) {
+      const enemy = enemyOf(state);
       enemy.shield += plan.total;
       events.push({ type: 'shield', amount: plan.total, attack: attackOf(enemy) });
-    } else if (plan.blocked.includes('earth')) {
-      enemy.blockedShield += plan.total;
-    }
-    if (plan.active.includes('electric')) {
+    },
+    stun(state, plan, events) {
       state.stunned = true;
       events.push({ type: 'stun' });
+    },
+  };
+
+  // 동료들이 보탠 카드를 손에서 빼고, 이번 차례에 도왔다고 적는다
+  function takeHelpers(state, helpers) {
+    for (const h of helpers) {
+      state.players[h.player].hand = state.players[h.player].hand.filter((c) => c !== h.card);
+      state.assisted.push(h.player);
     }
+    return helpers.map((h) => h.card);
+  }
+
+  function resolvePlay(state, cards, action, events) {
+    const enemy = enemyOf(state);
+    const plan = preview(state, action.cards, action);
+    const helpers = plan.helpers || [];
+    const me = state.players[state.turn];
+    me.hand = me.hand.filter((c) => !cards.includes(c));
+    state.played.push(...cards, ...takeHelpers(state, helpers));
+    state.passStreak = 0;
+    state.stats.turns++;
+    events.push({ type: 'play', player: state.turn, cards, suit: action.suit || null, assists: helpers.map(({ player, card }) => ({ player, card })) });
+
+    if (plan.skill) { SKILL[plan.skill](state, events); return; }
+
+    for (const e of plan.active) EFFECT[e](state, plan, events);
 
     enemy.hp = plan.hpAfter;
     state.stats.damage += plan.damage;
@@ -430,12 +470,14 @@
         break;
       case 'defend': {
         need('defend');
+        const plan = defensePlan(state, action.cards, action.assists);
+        if (!plan.ok) fail('방어 값이 모자라요.');
         const cards = pick(me.hand, action.cards);
-        if (!cards.every(usable)) fail('동료 카드로는 막을 수 없어요.');
-        if (sum(cards) + defenseBonus(state, state.turn) < counterOf(state)) fail('방어 값이 모자라요.');
         me.hand = me.hand.filter((c) => !cards.includes(c));
-        state.discard.push(...cards);
-        events.push({ type: 'defend', player: state.turn, cards });
+        const helped = takeHelpers(state, plan.helpers);
+        events.push({ type: 'defend', player: state.turn, cards, assists: plan.helpers.map(({ player, card }) => ({ player, card })) });
+        for (const e of plan.active) EFFECT[e](state, plan, events);
+        state.discard.push(...cards, ...helped);
         startTurn(state, nextPlayer(state), events);
         break;
       }
@@ -527,8 +569,8 @@
   }
 
   const api = {
-    SCHEMA, createGame, apply, preview, playError, assistOptions, canPass, canUseAbility, canReceive, abilityReady,
-    affinity, defenseBonus, guardValue, usable, hasEffect, scouted, suitsOf, enemyOf, attackOf, counterOf, sum,
+    SCHEMA, createGame, apply, preview, defensePlan, canDefend, playError, assistOptions, canPass, canUseAbility, canReceive, abilityReady,
+    affinity, defenseBonus, guardValue, usable, scouted, suitsOf, enemyOf, attackOf, counterOf, sum,
   };
   root.SE_ENGINE = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
