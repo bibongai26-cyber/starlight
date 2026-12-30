@@ -6,10 +6,11 @@
   const S = root.SE_SYNC;
   const U = root.SE_UI;
   const { $, esc, store } = U;
-  const SAVE_KEY = 'starlight/host/v1';
+  const SAVE_KEY = 'starlight/host/v2';
 
-  let net = null;
+  let net = null;       // 열어 둔 방 (net.js)
   let room = null;      // 방 번호
+  let test = false;     // 테스트 플레이: 손패 기기 한 대가 모든 자리를 맡는다. 규칙은 3~5인과 똑같다
   let count = 0;        // 인원
   let seats = [];       // 자리 → uid (빈자리는 null)
   let names = [];       // 자리 → 이름
@@ -18,53 +19,51 @@
   let offers = [];      // 보태겠다고 내놓은 동료 카드 [{ player, card }]
   let rev = 0;          // 보낼 때마다 1씩 커지는 번호. 손패 기기가 옛 화면을 보고 누른 행동을 걸러낸다
   let g = null;         // 진행 중인 판 { id, state, history, log, elapsed, last, lastPlay }
-  let stop = [];        // 구독 해제 함수
 
   const saved = () => { const s = store.get(SAVE_KEY); return s && Date.now() - s.time < 12 * 3600e3 && (!s.g || s.g.state.schema === E.SCHEMA) ? s : null; };
-  const save = () => store.set(SAVE_KEY, { time: Date.now(), room, count, seats, names, kicked, rev, g: g && { ...g, history: g.history.slice(-20) } });
+  const save = () => store.set(SAVE_KEY, { time: Date.now(), room, token: net.token, test, count, seats, names, kicked, rev, g: g && { ...g, history: g.history.slice(-20) } });
 
   // ---------- 방 열기 ----------
-  async function create(n) {
+  async function create(n, asTest) {
     root.SE_MAIN.busy('방을 만드는 중');
-    net = await root.SE_NET.connect();
-    room = await net.createRoom();
-    count = n; seats = Array(n).fill(null); names = Array(n).fill(''); members = {}; kicked = []; offers = []; rev = 0; g = null;
-    listen(); save(); refresh();
+    net = await root.SE_NET.openRoom(null, { members: onMembers, action: onAction });
+    room = net.room; test = !!asTest;
+    count = n; seats = Array(n).fill(null); names = seats.map(nameOf); members = {}; kicked = []; offers = []; rev = 0; g = null;
+    U.keepAwake(); save(); refresh();
   }
 
   async function resume() {
     const s = saved();
     if (!s) return;
     root.SE_MAIN.busy('원정을 잇는 중');
-    net = await root.SE_NET.connect();
-    if (!(await net.ownsRoom(s.room).catch(() => false))) { store.del(SAVE_KEY); throw new Error('방이 사라졌어요. 새로 만들어 주세요.'); }
-    ({ room, count, seats, names, kicked, rev, g } = s);
+    net = await root.SE_NET.openRoom(s, { members: onMembers, action: onAction });
+    if (net.room !== s.room) root.SE_MAIN.notice(`방 번호가 ${net.room}번으로 바뀌었어요.`);
+    ({ test, count, seats, names, kicked, rev, g } = s);
+    room = net.room;
     if (g) g.last = Date.now();
     members = {}; offers = [];
-    listen(); refresh();
-  }
-
-  function listen() {
-    stop.forEach((f) => f());
-    stop = [net.hostPresence(room), net.onMembers(room, onMembers), net.onActions(room, onAction)];
-    U.keepAwake();
+    U.keepAwake(); save(); refresh();
   }
 
   // ---------- 자리 ----------
+  const nameOf = (uid, i) => (!test && uid && members[uid] && members[uid].name) || `${i + 1}번`;
   const isOnline = (i) => !!(seats[i] && members[seats[i]] && members[seats[i]].online);
 
   function onMembers(next) {
     members = next;
-    if (!g) {
+    const waiting = Object.keys(members).filter((uid) => !seats.includes(uid) && !kicked.includes(uid)).sort((a, b) => members[a].at - members[b].at);
+    if (!g && test) {
+      const uid = seats[0] && members[seats[0]] ? seats[0] : waiting[0] || null;
+      seats = seats.map(() => uid);
+    } else if (!g) {
       // 대기실: 나간 사람 자리를 비우고, 들어온 순서대로 앉힌다
       seats = seats.map((uid) => (uid && members[uid] ? uid : null));
-      const waiting = Object.keys(members).filter((uid) => !seats.includes(uid) && !kicked.includes(uid)).sort((a, b) => (members[a].at || 0) - (members[b].at || 0));
       for (const uid of waiting) { const i = seats.indexOf(null); if (i >= 0) seats[i] = uid; }
-      names = seats.map((uid, i) => (uid ? members[uid].name : names[i] && ''));
+      names = seats.map(nameOf);
     } else {
       // 진행 중: 끊긴 사람의 자리를 다른 기기가 이어받을 수 있다
       for (const [uid, m] of Object.entries(members)) {
-        if (!seats.includes(uid) && m.want !== undefined && m.want >= 0 && m.want < count && !isOnline(m.want)) seats[m.want] = uid;
+        if (!seats.includes(uid) && m.want >= 0 && m.want < count && !isOnline(m.want)) seats = seats.map((old, i) => (test || i === m.want ? uid : old));
       }
     }
     save(); refresh();
@@ -72,20 +71,20 @@
 
   // ---------- 게임 ----------
   function startGame() {
-    const state = E.createGame(CONFIG, { players: count, names: names.map((n, i) => n || `${i + 1}번`) });
+    const state = E.createGame(CONFIG, { players: count, names });
     g = { id: Math.random().toString(36).slice(2, 10), state, history: [], log: [U.openingLine(state)], elapsed: 0, last: Date.now(), lastPlay: null };
     offers = [];
     U.closeDialog(); save(); refresh();
   }
 
   function onAction(uid, a) {
-    const seat = seats.indexOf(uid);
+    const seat = seats[a.seat] === uid ? a.seat : -1;
     if (!g || seat < 0) return;
     if (a.type === 'again') { if (g.state.phase === 'over') startGame(); return; }
     if (a.type === 'offer') { offer(seat, a.card); return; }
     // 옛 화면을 보고 누른 것이면 새 상태만 다시 보낸다 (그사이 동료가 카드를 보탰거나 거둔 경우 등)
     if (seat !== g.state.turn || a.rev !== rev) { refresh(); return; }
-    const { rev: _, ...action } = a;
+    const { rev: _, seat: __, ...action } = a;
     const skill = action.type === 'play' && (g.state.players[seat].hand.find((c) => c.id === (action.cards || [])[0]) || {}).kind === 'skill';
     if ((action.type === 'play' && !skill) || action.type === 'defend') action.assists = offers.map((o) => ({ player: o.player, card: o.card.id }));
     act(action);
@@ -132,14 +131,14 @@
       offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
     }
     const pub = g
-      ? S.publicView(g.state, { rev, game: g.id, offers, open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
-      : { rev, lobby: true, count, names, open: seats.map((_, i) => i).filter((i) => !seats[i]) };
+      ? S.publicView(g.state, { rev, test, game: g.id, offers, open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
+      : { rev, lobby: true, test, count, names, open: seats.map((_, i) => i).filter((i) => !seats[i]) };
     const hands = {};
     for (const uid of Object.keys(members)) {
-      const seat = seats.indexOf(uid);
-      hands[uid] = seat < 0 ? null : g ? S.privateView(g.state, seat, { rev }) : { seat, rev, hand: [], scout: [] };
+      const mine = seats.map((_, i) => i).filter((i) => seats[i] === uid);
+      hands[uid] = !mine.length ? null : g ? S.privateView(g.state, mine) : { seats: mine };
     }
-    net.publish(room, pub, hands).catch((e) => root.SE_MAIN.notice(`보내지 못했어요: ${e.message}`));
+    net.publish(pub, hands);
     draw();
   }
 
@@ -167,7 +166,10 @@
       <div class="lobby">
         <div class="lobby-join">${qr(joinUrl())}
           <div><p>${esc(location.host + location.pathname)}</p><strong>${room}</strong></div></div>
-        <ul class="lobby-seats">${seats.map((uid, i) => `<li class="${uid ? 'in' : ''}">${uid ? `<b>${esc(names[i])}</b><button type="button" data-kick="${i}" aria-label="${esc(names[i])} 내보내기">✕</button>` : count === 1 ? '손패 기기를 기다리는 중' : '기다리는 중'}</li>`).join('')}</ul>
+        <ul class="lobby-seats">${test
+    ? `<li class="${full ? 'in' : ''}">${full ? '<b>손패 기기 연결됨</b>' : '손패 기기를 기다리는 중'}</li>`
+    : seats.map((uid, i) => `<li class="${uid ? 'in' : ''}">${uid ? `<b>${esc(names[i])}</b><button type="button" data-kick="${i}" aria-label="${esc(names[i])} 내보내기">✕</button>` : '기다리는 중'}</li>`).join('')}</ul>
+        ${test ? `<p>테스트 플레이 (${count}명 규칙)</p>` : ''}
         <button type="button" class="main" data-do="host-start" ${full ? '' : 'disabled'}>출발!</button>
         <button type="button" class="link" data-do="host-close">방 닫기</button>
       </div>`);
@@ -178,11 +180,10 @@
     U.openDialog(`${U.resultHtml(g.state, g.elapsed)}<button type="button" class="main" data-do="again">새 게임</button><button type="button" class="side" data-do="undo">되돌리기</button>`);
   }
 
-  async function close() {
-    stop.forEach((f) => f()); stop = [];
+  function close() {
     store.del(SAVE_KEY);
-    try { await net.closeRoom(room); } catch { /* 이미 사라진 방 */ }
-    g = null; room = null;
+    net.close();
+    net = null; g = null; room = null;
     root.SE_MAIN.home();
   }
 

@@ -116,7 +116,7 @@
         ${row('damage', '카드 내기', '1장, 또는 같은 숫자를 종류와 속성에 상관없이 한꺼번에')}
         ${row('defense', '막기', '적 공격력만큼 손패를 버린다. 못 막으면 진다')}
         ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 된다')}
-        ${row('revive', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번(솔로는 ${CONFIG.players[1].revive}번). 못 막을 때 손패를 새로 뽑는다`)}
+        ${row('revive', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번. 못 막을 때 손패를 새로 뽑는다`)}
       </ul>
       <h3>상성</h3>${wheel()}
       <h3>카드</h3>

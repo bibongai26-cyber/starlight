@@ -1,7 +1,7 @@
 /* 별빛 원정대 - 무엇을 누구에게 보낼지 (순수 함수)
  * 큰 화면(방장)만 전체 state를 갖고, 다른 기기에는 아래 두 가지만 보냅니다.
  *   publicView  모두가 볼 수 있는 정보. 손패, 뽑기 더미, 난수, 아직 안 나온 적의 속성은 빠짐
- *   privateView 한 사람만 볼 수 있는 정보. 그 사람의 손패(와 정찰병이 보는 카드)
+ *   privateView 한 기기만 볼 수 있는 정보. 맡은 자리의 손패(와 정찰병이 보는 카드). 테스트 플레이만 자리가 여럿
  *   clientState 두 가지를 합쳐 엔진의 preview 등을 쓸 수 있는 모양으로 되돌림. 모르는 카드는 빈 카드
  */
 (function (root) {
@@ -24,8 +24,8 @@
     };
   }
 
-  function privateView(state, seat, extra) {
-    return { ...extra, seat, hand: state.players[seat].hand, scout: state.turn === seat ? E.scouted(state) : [] };
+  function privateView(state, seats) {
+    return { seats, hands: Object.fromEntries(seats.map((i) => [i, state.players[i].hand])), scout: seats.includes(state.turn) ? E.scouted(state) : [] };
   }
 
   const unknown = (n) => Array.from({ length: Math.max(0, n) }, (_, i) => ({ id: `?${i}`, kind: 'hidden', suit: null, value: 0 }));
@@ -37,7 +37,7 @@
       deck: [...priv.scout, ...unknown(pub.deck - priv.scout.length)],
       discard: unknown(pub.discard),
       players: pub.players.map((p, i) => {
-        if (i === priv.seat) return { ...p, hand: priv.hand };
+        if (priv.hands[i]) return { ...p, hand: priv.hands[i] };
         const shown = offers.filter((o) => o.player === i).map((o) => o.card); // 보태겠다고 내놓은 카드만 보임
         return { ...p, hand: [...shown, ...unknown(p.count - shown.length)] };
       }),

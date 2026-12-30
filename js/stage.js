@@ -53,7 +53,7 @@
     const { state, needHelp } = view;
     const name = root.SE_ESC(state.players[state.turn].name);
     const text = {
-      play: state.players.length > 1 ? `${name}의 차례` : '',
+      play: `${name}의 차례`,
       defend: needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : '반격이 온다!',
       chooseNext: '다음은 누구?', scout: `${name} 정찰 중`,
       crisis: '<span class="bad">막을 수 없다!</span>',
@@ -95,7 +95,7 @@
         <div class="ledge"></div>
       </div>
       <div class="ground">
-        ${view.big && state.players.length > 1 ? plates(view) : ''}
+        ${view.big ? plates(view) : ''}
         <div class="foe">
           <h2><span class="crest suit-${enemy.suit}" role="img" aria-label="${name} 속성">${icon(enemy.suit)}</span>${enemy.name}</h2>
           <div class="hp" role="img" aria-label="체력 ${hp}${planned ? `, 내면 ${after}` : ''}">

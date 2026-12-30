@@ -27,7 +27,7 @@
  * phase: play | defend | chooseNext | scout | crisis | over
  */
 (function (root) {
-  const SCHEMA = 4;
+  const SCHEMA = 5;
 
   // ---------- 난수 (state.rng에 저장되어 같은 시드면 같은 판) ----------
   function rand(state) {
@@ -61,7 +61,7 @@
   // { heal: 2, draw: 1 } → ['heal', 'heal', 'draw']
   const spread = (counts) => Object.entries(counts).flatMap(([key, n]) => Array(n).fill(key));
 
-  function buildDeck(state, config, setup, solo) {
+  function buildDeck(state, config, setup) {
     const deck = [];
     const suits = Object.keys(config.suits);
     const { normal, special, ally } = config.deck;
@@ -72,8 +72,8 @@
     for (const suit of suits) special.values.forEach((value, i) => deck.push({ id: `special-${suit}-${value}-${i}`, kind: 'special', suit, value, effect: effects.pop() }));
     // 동료: 숫자 카드의 속성은 골고루 돌아가며
     const order = shuffle(state, suits.slice());
-    if (!solo) spread(ally.normal).forEach((value, i) => deck.push({ id: `ally-${i}`, kind: 'ally', suit: order[i % order.length], value: Number(value) }));
-    if (!solo) spread(ally.effects).forEach((effect, i) => deck.push({ id: `ally-${effect}-${i}`, kind: 'ally', suit: null, value: 0, effect }));
+    spread(ally.normal).forEach((value, i) => deck.push({ id: `ally-${i}`, kind: 'ally', suit: order[i % order.length], value: Number(value) }));
+    spread(ally.effects).forEach((effect, i) => deck.push({ id: `ally-${effect}-${i}`, kind: 'ally', suit: null, value: 0, effect }));
     for (const [skill, count] of Object.entries(setup.skills)) {
       for (let i = 1; i <= count; i++) deck.push({ id: `skill-${skill}-${i}`, kind: 'skill', skill, suit: null, value: 0 });
     }
@@ -120,14 +120,14 @@
       turn: 0, phase: 'play', crisis: null, passStreak: 0,
       stunned: false,      // 약화: 이번 차례의 반격만 약해짐
       assisted: [],        // 이번 차례에 동료 카드를 이미 보탠 사람
-      reviveTokens: setup.revive || config.reviveTokens,
+      reviveTokens: config.reviveTokens,
       result: null,        // null | 'win' | 'lose'
       stats: { turns: 0, damage: 0, recruited: 0, passes: 0 },
     };
     state.enemies = buildEnemies(state, config, setup);
-    state.deck = shuffle(state, buildDeck(state, config, setup, count === 1)); // deck[0]이 맨 위
+    state.deck = shuffle(state, buildDeck(state, config, setup)); // deck[0]이 맨 위
     // 직업은 겹치지 않게 무작위. opt.jobs로 직접 정하거나 false로 끌 수 있음
-    const jobs = opt.jobs || (opt.jobs === false ? [] : shuffle(state, Object.keys(config.jobs).filter((j) => count > 1 || !config.jobs[j].team)));
+    const jobs = opt.jobs || (opt.jobs === false ? [] : shuffle(state, Object.keys(config.jobs)));
     for (let i = 0; i < count; i++) {
       state.players.push({ name: (opt.names && opt.names[i]) || `${i + 1}번`, hand: [], job: jobs[i] || null, used: null });
     }
@@ -144,7 +144,7 @@
   const attackOf = (enemy) => Math.max(0, enemy.baseAtk - enemy.shield);
   /** 지금 차례에 실제로 들어올 반격 */
   const counterOf = (state) => Math.floor(attackOf(enemyOf(state)) * (state.stunned ? state.rules.stunMultiplier : 1));
-  const canPass = (state) => state.phase === 'play' && state.passStreak < Math.max(1, state.players.length - 1); // 솔로는 연속으로 패스할 수 없음
+  const canPass = (state) => state.phase === 'play' && state.passStreak < state.players.length - 1;
 
   const isPlain = (card) => card.kind === 'normal' || card.kind === 'enemy'; // 일반 카드 (포섭한 적도 일반 카드)
   const usable = (card) => card.kind !== 'ally';                 // 자기 차례에 쓸 수 있는 카드
@@ -353,10 +353,7 @@
 
   // 스킬 카드. 새 스킬은 여기에 추가하고 config.skills 와 players.*.skills 에 장수를 적는다.
   const SKILL = {
-    wild(state, events) {
-      if (state.players.length > 1) state.phase = 'chooseNext';
-      else startTurn(state, 0, events); // 솔로: 고를 사람이 없으니 바로 이어서
-    },
+    wild(state) { state.phase = 'chooseNext'; },
   };
 
   // 추가 효과의 동작. 일어나는 순서대로 적는다. plan 은 effectPlan 의 결과

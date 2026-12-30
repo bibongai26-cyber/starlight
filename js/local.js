@@ -52,7 +52,7 @@
   }
 
   function start(count, names) {
-    state = E.createGame(CONFIG, { players: count, names: Array.from({ length: count }, (_, i) => names[i] || (count === 1 ? '나' : `${i + 1}번`)) });
+    state = E.createGame(CONFIG, { players: count, names: Array.from({ length: count }, (_, i) => names[i] || `${i + 1}번`) });
     history = []; log = [U.openingLine(state)]; elapsed = 0; lastPlay = null; fresh = []; viewer = state.turn;
     open(); save(); draw(); U.showJobs(state.players, true);
   }

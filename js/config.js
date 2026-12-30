@@ -4,7 +4,7 @@
  */
 (function (root) {
   const CONFIG = {
-    version: '0.5.0',
+    version: '0.6.0',
 
     // 속성. beats: 이 속성이 이기는 속성 (물 > 불 > 바람 > 땅 > 전기 > 물)
     suits: {
@@ -48,30 +48,28 @@
     ],
 
     // tests/simulate.js 로 세 인원 모두 승률 70% 안팎에 맞춘 값. 어려우면 atk를 1~2씩 낮추세요.
-    // 1명은 솔로: 동료 카드가 덱에서 빠지고, 동료가 있어야 하는 직업(team)은 나오지 않습니다.
     // 인원별: 손패 수, 스킬 카드 장수, 체력과 공격력 [졸개, 장군, 마왕]
     players: {
-      1: { hand: 8, skills: { wild: 2 }, hp: [15, 22, 35], atk: [9, 15, 20], revive: 2 },
       3: { hand: 6, skills: { wild: 2 }, hp: [15, 22, 35], atk: [7, 11, 14] },
       4: { hand: 5, skills: { wild: 2 }, hp: [15, 22, 35], atk: [7, 11, 14] },
       5: { hand: 5, skills: { wild: 3 }, hp: [16, 24, 38], atk: [9, 15, 20] },
     },
     defaultPlayers: 4,
-    reviveTokens: 1,      // 부활 토큰 수 (팀 전체 공용). players 에 revive 를 적으면 그 인원만 다르게
+    reviveTokens: 1,      // 부활 토큰 수 (팀 전체 공용)
 
     // 직업: 시작할 때 겹치지 않게 무작위로 받습니다. active 는 직접 쓰는 능력
     jobs: {
       knight:    { name: '기사',     text: '내가 막을 때 방어 +2', bonus: 2 },
-      guardian:  { name: '수호자',   text: '동료가 막을 때 방어 +1', bonus: 1, team: true },
+      guardian:  { name: '수호자',   text: '동료가 막을 때 방어 +1', bonus: 1 },
       cleric:    { name: '성직자',   text: '내 회복 +2', bonus: 2 },
       rogue:     { name: '도적',     text: '2까지 넘쳐도 포섭', over: 2 },
       archer:    { name: '궁수',     text: '불리한 상성에도 피해가 줄지 않음' },
       hunter:    { name: '사냥꾼',   text: '유리한 상성으로 치면 피해 +3', bonus: 3 },
       smith:     { name: '대장장이', text: '일반 카드 1장마다 피해 +2', bonus: 2 },
-      bard:      { name: '음유시인', text: '내가 보태는 동료 카드의 값과 효과 +2', bonus: 2, team: true },
+      bard:      { name: '음유시인', text: '내가 보태는 동료 카드의 값과 효과 +2', bonus: 2 },
       mage:      { name: '마법사',   text: '이번에 낼 카드의 속성 바꾸기', active: true },
       shaman:    { name: '주술사',   text: '적의 속성 바꾸기', active: true },
-      commander: { name: '지휘관',   text: '동료에게 카드 1장 주기', active: true, team: true },
+      commander: { name: '지휘관',   text: '동료에게 카드 1장 주기', active: true },
       scout:     { name: '정찰병',   text: '다음 카드 3장을 보고 순서 바꾸기', active: true, look: 3 },
       alchemist: { name: '연금술사', text: '카드 1장을 버리고 새로 1장 뽑기', active: true, draw: 1 },
       gambler:   { name: '도박사',   text: '손패를 모두 버리고 같은 수만큼 뽑기', active: true },

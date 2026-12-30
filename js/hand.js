@@ -1,6 +1,7 @@
 /* 별빛 원정대 - 손패 그리기
  * view.viewer 한 사람의 손패만 그립니다.
- * view.online 이면 각자의 기기 화면(내 정보 + 큰 카드), 아니면 한 기기에서 번갈아 보는 화면입니다. */
+ * view.online 이면 각자의 기기 화면(내 정보 + 큰 카드), 아니면 한 기기에서 번갈아 보는 화면입니다.
+ * view.all 은 테스트 플레이: 각자의 기기 화면에서 모든 자리를 번갈아 봅니다. */
 (function (root) {
   const E = root.SE_ENGINE;
   const { icon, thumb } = root.SE_ART;
@@ -66,7 +67,7 @@
     if (mode === 'shaman') return suitPicker(view, null, enemy.suit);
     if (!plan) return view.online ? '<p class="good">내 차례!</p>' : '';
     if (plan.error) return picked.length > 1 ? '<p>함께 낼 수 없는 카드</p>' : '';
-    if (plan.skill) return `<p>${view.config.skills[plan.skill].name}: ${state.players.length > 1 ? '다음 사람 정하기' : '반격 없이 이어서'}</p>`;
+    if (plan.skill) return `<p>${view.config.skills[plan.skill].name}: 다음 사람 정하기</p>`;
 
     let out = chip('damage', plan.damage, '', '피해');
     out += effectChips(plan, state);
@@ -75,19 +76,18 @@
     return out + `<span class="versus">${chip('attack', plan.counter, left < plan.counter ? 'bad' : '', '반격')}${chip('defense', left, '', '남는 방어')}</span>`;
   }
 
-  // 동료 카드. 온라인: 동료들이 자기 기기에서 보탠 카드를 보여 주기만 함. 한 기기: 대신 눌러 줌
+  // 동료 카드. 온라인: 동료들이 자기 기기에서 보탠 카드를 보여 주기만 함. 한 기기와 테스트 플레이: 대신 눌러 줌
   function assistHtml(view, mine) {
     const { state, helpers, plan, mode } = view;
-    if (view.online) {
-      if (state.players.length === 1) return '';
+    if (view.online && !view.all) {
       const list = mine ? view.offers : [];
       return `<div class="assists">${list.length ? icon('ally') : ''}${list.map(({ player, card }) => `<span class="${card.suit ? `suit-${card.suit}` : 'aid'}">${card.value ? `<b>${card.value}</b>` : ''}${icon(card.effect || card.suit)}<span>${root.SE_ESC(state.players[player].name)}</span></span>`).join('')}</div>`;
     }
     const options = mine && !mode ? E.assistOptions(state) : [];
     if (!options.length) return '<div class="assists"></div>'; // 자리를 남겨 화면이 출렁이지 않게
-    const off = state.phase === 'play' && (!plan || plan.damage === undefined);
+    const off = !view.online && state.phase === 'play' && (!plan || plan.damage === undefined);
     return `<div class="assists" role="group" aria-label="동료 카드 보태기">${icon('ally')}${options.map(({ player, card }) => {
-      const on = helpers.some((h) => h.card === card.id);
+      const on = view.online ? view.offers.some((o) => o.card.id === card.id) : helpers.some((h) => h.card === card.id);
       const name = root.SE_ESC(state.players[player].name);
       const what = card.effect ? view.config.effects[card.effect].name : `${view.config.suits[card.suit].name} ${card.value}`;
       return `<button type="button" class="${card.suit ? `suit-${card.suit}` : 'aid'}" data-assist="${card.id}" data-player="${player}" aria-pressed="${on}" ${off ? 'disabled' : ''}
@@ -102,7 +102,7 @@
     const { state, plan, picked, mode, suit } = view;
     const me = state.players[state.turn];
     if (view.online && state.phase === 'over') return '<button type="button" class="main" data-do="again">새 게임</button>';
-    if (view.online && !mine) return '';
+    if (view.online && !view.all && !mine) return '';
     if (!mine) return `<button type="button" class="main" data-do="follow">${root.SE_ESC(me.name)} 차례로</button>`;
     if (state.phase === 'chooseNext') return people(state, () => true, 'data-next');
     if (state.phase === 'crisis') return `<button type="button" class="main" data-do="revive">${icon('revive')}부활</button>`;
@@ -147,9 +147,9 @@
     const offered = view.online ? view.offers.filter((o) => o.player === viewer).map((o) => o.card.id) : [];
     const cards = scouting ? E.scouted(state) : state.players[viewer].hand;
     const n = Math.max(cards.length, 1);
-    el.className = `hand ${view.online ? 'full' : ''} ${mine && view.online ? 'myturn' : ''} ${view.waiting ? 'waiting' : ''}`;
+    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${mine && view.online ? 'myturn' : ''} ${view.waiting ? 'waiting' : ''}`;
     el.innerHTML = `
-      ${view.online ? meHtml(view) : tabsHtml(view)}
+      ${view.online ? meHtml(view) : ''}${!view.online || view.all ? tabsHtml(view) : ''}
       <div class="prompt" aria-live="polite">${promptHtml(view, mine)}</div>
       <div class="cards" style="--n:${Math.max(4, state.rules.handLimit)};--tall:${n <= 3 ? n : Math.ceil(n / 2)};--wide:${Math.max(4, n)}">
         ${cards.map((c) => {

@@ -32,9 +32,8 @@
     if (text && !keep) noticeTimer = setTimeout(() => { el.hidden = true; }, 5000);
   }
 
-  const label = (n) => (Number(n) === 1 ? '솔로' : `${n}명`);
   const countField = (count) => `<fieldset class="count" aria-label="인원">
-      ${Object.keys(CONFIG.players).map((n) => `<label><input type="radio" name="count" value="${n}" ${Number(n) === count ? 'checked' : ''}><span>${label(n)}</span></label>`).join('')}
+      ${Object.keys(CONFIG.players).map((n) => `<label><input type="radio" name="count" value="${n}" ${Number(n) === count ? 'checked' : ''}><span>${n}명</span></label>`).join('')}
     </fieldset>`;
 
   function setRole(next, tab) {
@@ -64,6 +63,7 @@
         <h1>별빛 원정대</h1>
         ${countField(CONFIG.defaultPlayers)}
         <button type="submit" class="main">방 만들기</button>
+        <button type="submit" class="side two" value="test">테스트 플레이<small>손패 기기 한 대로 모두의 손패를 번갈아 하기</small></button>
         <button type="button" class="link" data-do="home">처음으로</button>
       </form>`);
   }
@@ -72,11 +72,6 @@
   function online(nextRole, tab, work) {
     setRole(nextRole, tab);
     Promise.resolve().then(work).catch((e) => {
-      if (e.code === 'setup') {
-        home();
-        U.openDialog(`<h2>연결 설정을 확인해 주세요</h2><p>${esc(e.message)}</p><p>순서는 <a href="https://github.com/bibongai26-cyber/starlight#readme" target="_blank" rel="noopener">README</a>에 있어요.</p>${U.closeButton()}`);
-        return;
-      }
       if ($('setup').querySelector('.waiting-room')) home();
       notice(e.message || '연결하지 못했어요.');
     });
@@ -108,8 +103,8 @@
     const f = ev.target;
     const kind = f.dataset.form;
     if (kind === 'local') root.SE_LOCAL.submit(f);
-    else if (kind === 'host') { const n = Number(f.elements.count.value); online(root.SE_HOST, 'host', () => root.SE_HOST.create(n)); }
-    else if (kind === 'join') { const [code, name] = [f.elements.room.value.trim(), f.elements.name.value.trim()]; if (name) online(root.SE_PLAYER, 'player', () => root.SE_PLAYER.join(code, name)); }
+    else if (kind === 'host') { const n = Number(f.elements.count.value); const test = !!ev.submitter && ev.submitter.value === 'test'; online(root.SE_HOST, 'host', () => root.SE_HOST.create(n, test)); }
+    else if (kind === 'join') { const [code, name] = [f.elements.room.value.trim(), f.elements.name.value.trim()]; online(root.SE_PLAYER, 'player', () => root.SE_PLAYER.join(code, name)); }
   });
   document.addEventListener('change', (ev) => {
     if (ev.target.name !== 'count') return;

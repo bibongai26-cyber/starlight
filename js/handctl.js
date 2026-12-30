@@ -1,7 +1,7 @@
 /* 별빛 원정대 - 손패 조작: 카드 고르기, 능력, 버튼 → 행동(action)
  * 한 기기 모드(local.js)와 각자의 기기(player.js)가 함께 씁니다.
  *   const ctl = SE_HANDCTL.create(el, { onAction, onOffer, onChange, onTab, online })
- *   ctl.set({ state, viewer, offers, needHelp, waiting, fresh })  새 상태를 받아 다시 그림
+ *   ctl.set({ state, viewer, all, offers, needHelp, waiting, fresh })  새 상태를 받아 다시 그림
  */
 (function (root) {
   const CONFIG = root.SE_CONFIG;
@@ -71,7 +71,7 @@
     function pickCard(id) {
       const s = v.state;
       if (v.viewer !== s.turn) { // 다른 사람 차례: 내 동료 카드를 보태거나 거두기
-        opt.onOffer(v.offers.some((o) => o.card.id === id) ? null : id);
+        opt.onOffer(v.offers.some((o) => o.card.id === id) ? null : id, v.viewer);
         return;
       }
       const alone = s.phase === 'play' && [id, ...picked].some((x) => !E.usable(cardOf(x))); // 동료 카드는 능력용으로 한 장만 고름
@@ -92,6 +92,7 @@
       else if (d.give !== undefined) act({ type: 'give', card: picked[0], player: Number(d.give) });
       else if (d.assist) {
         const player = Number(d.player);
+        if (opt.online) { opt.onOffer(b.getAttribute('aria-pressed') === 'true' ? null : d.assist, player); return; } // 테스트 플레이
         const on = helpers.some((h) => h.card === d.assist);
         helpers = helpers.filter((h) => h.player !== player); // 한 사람이 한 장씩
         if (!on) helpers.push({ player, card: d.assist });

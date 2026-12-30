@@ -1,15 +1,15 @@
-# 손패 기기의 모든 크기와 카드 수(1~8장)에서 카드와 버튼이 서로 덮지 않고 화면 안에 있는지 검사. 서버 없이 실행
+# 손패 기기의 모든 크기와 카드 수(1~6장)에서 카드와 버튼이 서로 덮지 않고 화면 안에 있는지 검사. 서버 없이 실행
 import os
 from playwright.sync_api import sync_playwright
 ROOT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../..')
 SIZES={'S25U 세로':[(412,700),(412,785),(412,891),(384,740)],'S25U 가로':[(891,340),(891,412)],'S7 FE':[(1280,690),(1280,740),(1280,800),(800,1130),(800,1280)],'S10 FE':[(1152,610),(1152,660),(1152,720),(720,1040),(720,1152)]}
-JS='''([n,players,mode])=>{const S=SE_ENGINE.createGame(SE_CONFIG,{players,seed:5,jobs:['mage','shaman','scout','alchemist','gambler'].slice(0,players)});
- const all=[...S.players.flatMap(p=>p.hand),...S.deck];S.rules.handLimit=8;const v=S.turn;const own=all.filter(c=>c.kind!=='ally');S.players[v].hand=all.slice(0,n);
+JS='''([n,players,mode,all_])=>{const S=SE_ENGINE.createGame(SE_CONFIG,{players,seed:5,jobs:['mage','shaman','scout','alchemist','gambler'].slice(0,players)});
+ const all=[...S.players.flatMap(p=>p.hand),...S.deck];const v=S.turn;const own=all.filter(c=>c.kind!=='ally');S.players[v].hand=all.slice(0,n);
  if(mode==='defend'){S.phase='defend';S.players[v].hand=own.slice(0,n)}
  const picked=mode==='picked'?S.players[v].hand.filter(c=>c.kind!=='ally').map(c=>c.id):[];
  const el=document.getElementById('hand');SE_MAIN.game('hand');
- SE_HAND.render(el,{state:S,config:SE_CONFIG,viewer:v,picked,plan:picked.length?SE_ENGINE.preview(S,[picked[0]],{assists:[]}):null,defense:mode==='defend'?SE_ENGINE.defensePlan(S,[],[]):null,helpers:[],suit:null,mode:null,online:true,offers:[],fresh:[],needHelp:false,waiting:false});
- const bad=[];for(const q of el.querySelectorAll('.card,.actions button')){const r=q.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const name=q.className+' '+q.innerText.trim().slice(0,8);
+ SE_HAND.render(el,{state:S,config:SE_CONFIG,viewer:v,picked,plan:picked.length?SE_ENGINE.preview(S,[picked[0]],{assists:[]}):null,defense:mode==='defend'?SE_ENGINE.defensePlan(S,[],[]):null,helpers:[],suit:null,mode:null,online:true,all:all_,offers:[],fresh:[],needHelp:false,waiting:false});
+ const bad=[];for(const q of el.querySelectorAll('.card,.actions button,.tabs button')){const r=q.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const name=q.className+' '+q.innerText.trim().slice(0,8);
   if(r.left<-1||r.right>innerWidth+1||r.top<0||r.bottom>innerHeight+1)bad.push('밖 '+name);
   for(const f of [.15,.5,.85]){const t=document.elementFromPoint(x,r.y+r.height*f);if(!q.disabled&&t&&!q.contains(t)&&!t.closest('.card i')){bad.push('덮임 '+name+' ← '+(t.className.baseVal??t.className));break}}}
  const rows=new Set([...el.querySelectorAll('.card:not(.picked)')].map(c=>Math.round(c.offsetTop))).size;
@@ -20,10 +20,10 @@ with sync_playwright() as p:
     for dev,sizes in SIZES.items():
         for w,h in sizes:
             g=b.new_page(viewport={'width':w,'height':h}); g.goto('file://'+os.path.abspath(ROOT)+'/index.html')
-            for n in range(1,9):
-                for mode in ('play','picked','defend'):
-                    r=g.evaluate(JS,[n,1 if n>6 else 3,mode]); g.wait_for_timeout(230 if mode=='picked' else 0); total+=1
-                    if r['bad'] or r['over']>0: fail+=1; print(dev,f'{w}x{h}',f'{n}장',mode,r['rows'],'줄',r['bad'][:3],'넘침',r['over'])
+            for n in range(1,7):
+                for mode,players in [(m,k) for m in ('play','picked','defend') for k in (3,5)]: # 5명은 테스트 플레이 화면으로
+                    r=g.evaluate(JS,[n,players,mode,players==5]); g.wait_for_timeout(230 if mode=='picked' else 0); total+=1
+                    if r['bad'] or r['over']>0: fail+=1; print(dev,f'{w}x{h}',f'{n}장',mode,'테스트' if players==5 else '',r['rows'],'줄',r['bad'][:3],'넘침',r['over'])
             g.close()
     b.close()
 print(total,'가지 중 문제',fail)
