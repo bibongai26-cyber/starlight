@@ -22,7 +22,6 @@
   let short = false;    // 방금 막기가 모자랐음
   let showing = null;   // 연출 중: { before 행동하기 전의 state, gone 손을 떠난 카드 id }. 끝나면 새 상황을 모두에게 보낸다
   let show = null;      // 연출 (show.js)
-  let caughtLater = false; // 연출 중에 "들켰다!"를 누름
   let seated = 0;       // 대기실에 앉은 사람 수 (소리를 내려고)
   let g = null;         // 진행 중인 판 { id, state, history, log, elapsed, last, lastPlay }
 
@@ -103,13 +102,14 @@
     if (away().length) { refresh(); return; } // 멈춘 동안에는 아무것도 할 수 없다
     if (a.type === 'offer') { offer(seat, a.card); return; }
     if (a.type === 'join') { act({ type: 'join', player: seat, card: a.card }); return; } // 여럿이 동시에 누르므로 번호는 보지 않는다
-    if (a.type === 'strike' || a.type === 'caught') return; // 큰 화면만 할 수 있는 일
+    if (a.type === 'rest') { act({ type: 'rest', player: seat, pick: a.pick }); return; }
+    if (a.type === 'strike') return; // 큰 화면만 할 수 있는 일
     // 옛 화면을 보고 누른 것이면 새 상태만 다시 보낸다 (그사이 동료가 카드를 보탰거나 거둔 경우 등)
     if (seat !== g.state.turn || a.rev !== rev) { refresh(); return; }
     const { rev: _, seat: __, ...action } = a;
     U.addAssists(g.state, action, offers);
     // 동료 카드의 숫자는 비밀이라, 모자란지는 막아 봐야 안다
-    if (action.type === 'defend' && !U.canBlock(g.state, action)) { short = true; sfx('nope'); refresh(); return; }
+    if (action.type === 'defend' && !U.canBlock(g.state, action, short)) { short = true; sfx('nope'); refresh(); return; }
     act(action);
   }
 
@@ -123,12 +123,12 @@
   }
 
   function act(action) {
-    if (showing) { caughtLater = caughtLater || action.type === 'caught'; return; }
+    if (showing) return;
     const before = g.state;
     let result;
     try { result = E.apply(g.state, action); } catch { refresh(); return; }
     const now = Date.now();
-    if (!U.quiet(action)) g.history.push({ state: g.state, log: g.log, elapsed: g.elapsed, lastPlay: g.lastPlay });
+    if (!U.quiet(action, before)) g.history.push({ state: g.state, log: g.log, elapsed: g.elapsed, lastPlay: g.lastPlay });
     if (action.type === 'cancel') g.history.pop(); // 준비하기 전과 똑같으므로
     if (g.history.length > 100) g.history.shift();
     if (now - g.last < 300000) g.elapsed += (now - g.last) / 1000;
@@ -139,19 +139,18 @@
     g.lastPlay = U.lastPlayOf(result.events, g.lastPlay);
     save();
     if (action.type === 'join' && action.card) sfx('ready');
+    if (action.type === 'rest' && action.pick) sfx('choose');
     if (!result.events.length || action.type === 'team') { refresh(); if (show && action.type === 'team') show.run({ before, after: g.state, events: result.events, redraw: draw, done: () => {} }); return; }
     // 큰 화면에서 장면을 보여 주는 동안 손패 기기는 기다리고, 끝나면 새 상황을 받는다
     showing = { before, gone: S.goneCards(result.events) };
     refresh();
     show.run({ before, after: g.state, events: result.events, redraw: draw, done: () => {
-      showing = null; refresh(); showResult();
-      if (caughtLater) { caughtLater = false; if (E.canCatch(g.state)) act({ type: 'caught' }); }
-    } });
+      showing = null; refresh(); showResult(); } });
   }
   /** 연출을 그 자리에서 끝낸다 (누가 나갔거나, 되돌리거나, 새로 시작할 때) */
   function endShow() {
     if (!show) show = root.SE_SHOW.create($('stage'));
-    show.stop(); showing = null; caughtLater = false;
+    show.stop(); showing = null;
   }
 
   function undo() {
@@ -260,7 +259,6 @@
       'close-now': close,
       'start-now': startGame,
       undo,
-      caught: () => { if (!paused) act({ type: 'caught' }); },
       again: askNew,
       menu: () => U.openDialog(`<h2>메뉴</h2><p class="room-code">방 번호 <b>${room}</b></p>
         <button type="button" class="side" data-do="rules">규칙</button>

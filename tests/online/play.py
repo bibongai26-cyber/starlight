@@ -19,6 +19,7 @@ HOSTVP={'width':1920,'height':960}
 PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=c,E=SE_ENGINE;if(s.show)return null;const mine=s.turn===viewer;window.__moves=(window.__moves||0)+1;
  const btn=k=>{const b=document.querySelector(`#hand button[data-do=${k}]`);return b&&!b.disabled};
  if(s.phase==='over')return{over:s.result};
+ if(s.phase==='rest'){if(s.rest.picks[viewer])return null;const l=[...document.querySelectorAll('#hand [data-rest]:not([disabled])')].map(b=>b.dataset.rest);return{rest:l[Math.floor(Math.random()*l.length)]}}
  if(s.phase==='team'){if(!s.team.need.includes(viewer)||s.team.cards[viewer])return null;const l=s.players[viewer].hand.filter(x=>E.teamCard(s,viewer,x));if(mine&&Math.random()<.1)return{do:'cancel'};return{join:l[Math.floor(Math.random()*l.length)].id}}
  if(mine&&btn('team')&&Math.random()<.35)return{do:'team'};
  if(!mine){ if(!['play','defend'].includes(s.phase)||s.assisted.includes(viewer)||offers.some(o=>o.player===viewer))return null;
@@ -29,7 +30,7 @@ PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=
  if(s.phase==='taunt')return{taunt:Math.floor(Math.random()*s.players.length)};
  if(s.phase==='crisis')return{do:'revive'};
  if(s.phase==='scout')return{cards:E.scouted(s).map(x=>x.id).reverse(),do:'arrange'};
- if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id));if(d.ok&&(!b||E.sum(x)<b.v))b={v:E.sum(x),x}}if(b)return{cards:b.x.map(q=>q.id),do:'defend'};return offers.length&&!c.short?{cards:own.map(q=>q.id),do:'defend',blind:1}:{wait:c.short?'short':'help'}}
+ if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id));if(d.ok&&(!b||E.sum(x)<b.v))b={v:E.sum(x),x}}if(b)return{cards:b.x.map(q=>q.id),do:'defend'};window.__w=(window.__wt===s.stats.turns?window.__w:0)+1;window.__wt=s.stats.turns;return (offers.length&&!c.short)||window.__w>12?{cards:own.map(q=>q.id),do:'defend',blind:1}:{wait:c.short?'short':'help'}}
  const job=s.players[viewer].job;if(E.canUseAbility(s)&&['scout','gambler'].includes(job)&&Math.random()<.5)return{do:'ability'};
  let b=null;for(const x of subs){if(!x.length||E.playError(s,x))continue;const p=E.preview(s,x.map(q=>q.id));if(p.damage===undefined)Object.assign(p,{damage:0,active:[],times:{},heal:0,counter:0});const left=E.guardValue(h.filter(q=>!x.includes(q)))+E.defenseBonus(s,s.turn);
    let v=(p.skill?(left<E.attackOf(E.enemyOf(s))?12:-3):0)+Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.times.draw||0)*6+(p.times.combo?3:0)+(p.times.taunt?3:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&!p.skill&&!p.times.combo&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
@@ -77,9 +78,8 @@ with sync_playwright() as p:
     while steps<900 and not done:
         moved=False
         if host.locator('.sign').count() and host.locator('.sign').is_visible(): # 떨어지기 전에는 숨어 있다
-            k=host.evaluate("document.querySelector('.sign b').textContent"); shot('prank-'+{'침':'witch','거':'clown','메':'golem','간':'thief'}[k[0]],allp)
-            c0=host.locator('[data-do=caught]:not([disabled])')
-            if c0.count() and random.random()<.1: host.evaluate("document.querySelector('[data-do=caught]')?.click()");  stats['들켰다']=stats.get('들켰다',0)+1
+            k=host.evaluate("document.querySelector('.sign b')?.textContent")
+            if k: shot('prank-'+{'침':'witch','거':'clown','간':'thief'}[k[0]],allp)
         for i,g in enumerate(phones):
             a=g.evaluate(PICK)
             if not a: continue
@@ -88,6 +88,8 @@ with sync_playwright() as p:
             steps+=1; moved=True
             if 'offer' in a:
                 g.click(f'#hand [data-card="{a["offer"]}"]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
+            if 'rest' in a:
+                shot('rest',allp); g.click(f'#hand [data-rest="{a["rest"]}"]'); stats['쉼터 '+a['rest']]=stats.get('쉼터 '+a['rest'],0)+1; g.wait_for_timeout(80); shot('rest2',allp); continue
             if 'join' in a:
                 shot('team',allp); g.click(f'#hand [data-card="{a["join"]}"]'); stats['합체 고르기']=stats.get('합체 고르기',0)+1; g.wait_for_timeout(80); shot('team2',allp)
                 if host.locator('.shout').count(): shot('count',allp)
@@ -104,6 +106,7 @@ with sync_playwright() as p:
                     if g.locator(f'#hand [data-card="{c}"]').count(): g.click(f'#hand [data-card="{c}"]')
                 if a.get('blind'): shot('blind',allp)
                 if any('skill' in c for c in want) and len(want)>1: shot('star',[allp[0],allp[i+1]]); stats['별빛+카드']=stats.get('별빛+카드',0)+1
+                if a['do']=='revive': shot('fallen',allp)
                 if a['do'] in('play','defend') and a.get('cards'): shot(a['do'],[allp[0],allp[i+1]])
                 b2=g.locator(f'#hand [data-do={a["do"]}]')
                 if b2.count() and b2.is_enabled(): b2.click(); stats[a['do']]=stats.get(a['do'],0)+1
@@ -137,6 +140,7 @@ with sync_playwright() as p:
         else: idle=0
     host.wait_for_timeout(1300); shot('over',[allp[0],allp[1]])
     if done:
+        print('끝난 곳:',phones[0].evaluate("(()=>{const s=__v.state,e=s.enemies[s.enemyIndex];return `${s.enemies.length}명 중 ${s.enemyIndex+1}번째 ${e.tierName} ${e.name} 체력 ${e.hp}/${e.maxHp} 공격 ${e.baseAtk}-${e.shield}, 차례 ${s.stats.turns}`})()"))
         phones[-1].click('#hand [data-do=again]'); phones[0].wait_for_selector('#dialog[open]'); print('손패에서 새 게임 OK, 큰 화면 창 닫힘', not host.evaluate("document.getElementById('dialog').open"))
         phones[0].click('#dialog [data-do=close]')
     host.click('#stage [data-do=menu]'); host.click('#dialog [data-do=host-close]'); host.click('#dialog [data-do=close-now]'); host.wait_for_selector('[data-do=host-new]'); host.wait_for_timeout(300)

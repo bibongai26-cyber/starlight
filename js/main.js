@@ -109,13 +109,13 @@
     'player-resume': () => online(root.SE_PLAYER, 'player', () => root.SE_PLAYER.resume()),
   };
 
-  const QUIET = ['menu', 'rules', 'jobs', 'log', 'close', 'sound', 'host-start', 'caught']; // 따로 소리가 나는 버튼
+  const QUIET = ['menu', 'rules', 'jobs', 'log', 'close', 'sound', 'host-start']; // 따로 소리가 나는 버튼
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
     if (d.card) root.SE_SOUND.play(b.getAttribute('aria-pressed') === 'true' ? 'unpick' : 'pick');
-    else if (!QUIET.includes(d.do)) root.SE_SOUND.play('tap');
+    else if (!d.rest && !QUIET.includes(d.do)) root.SE_SOUND.play('tap');
     if (b.closest('#hand') && !['menu', 'fullscreen', 'sound'].includes(d.do)) return; // 손패 안의 버튼은 handctl.js 가 처리
     if (d.kick !== undefined) root.SE_HOST.kick(Number(d.kick));
     else if (d.claim !== undefined) root.SE_PLAYER.claim(Number(d.claim));

@@ -56,7 +56,7 @@
     root.SE_MAIN.game('both');
     if (!show) show = root.SE_SHOW.create($('stage'));
     endShow();
-    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onOffer: offer, onJoin: (card, player) => act({ type: 'join', player, card }), onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: (plan) => { if (!showing) drawStage(plan); } });
+    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onOffer: offer, onJoin: (card, player) => act({ type: 'join', player, card }), onRest: (pick, player) => act({ type: 'rest', player, pick }), onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: (plan) => { if (!showing) drawStage(plan); } });
     ctl.reset();
     offers = [];
     last = Date.now();
@@ -88,12 +88,12 @@
   function act(action) {
     if (showing) return;
     U.addAssists(state, action, offers);
-    if (action.type === 'defend' && !U.canBlock(state, action)) { short = true; root.SE_SOUND.play('nope'); draw(); return; }
+    if (action.type === 'defend' && !U.canBlock(state, action, short)) { short = true; root.SE_SOUND.play('nope'); draw(); return; }
     const before = state; const from = viewer;
     let result;
     try { result = E.apply(state, action); } catch { return; } // 누를 수 없는 행동은 버튼이 막고 있음
     const now = Date.now();
-    if (!U.quiet(action)) history.push({ state, log, elapsed, lastPlay });
+    if (!U.quiet(action, state)) history.push({ state, log, elapsed, lastPlay });
     if (action.type === 'cancel') history.pop();
     if (history.length > 200) history.shift();
     if (now - last < 300000) elapsed += (now - last) / 1000;
@@ -102,11 +102,12 @@
     state = result.state;
     if (events.some((e) => e.type !== 'team')) log = [...log, U.logLine(state, action, events)];
     lastPlay = U.lastPlayOf(events, lastPlay);
-    if (action.type === 'join') { if (action.card) viewer = U.nextPicker(state, viewer); } else if (action.type !== 'caught') viewer = state.turn; // 합체 공격은 아직 안 고른 사람 차례로
-    fresh = events.some((e) => e.type === 'revive') ? state.players[viewer].hand.map((c) => c.id) : events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
+    if (action.type === 'join' || (action.type === 'rest' && state.rest)) { if (action.card || action.pick) viewer = U.nextPicker(state, viewer); } else viewer = state.turn; // 함께 고를 때는 아직 안 고른 사람 차례로
+    fresh = events.some((e) => e.type === 'revive') ? state.players[viewer].hand.map((c) => c.id) : events.flatMap((e) => ['draw', 'rest'].includes(e.type) ? [...e.draws, ...(e.gifts || [])].map((d) => d.card.id) : []);
     short = false;
     save();
     if (action.type === 'join' && action.card) root.SE_SOUND.play('ready');
+    if (action.type === 'rest' && action.pick) root.SE_SOUND.play('choose');
     if (!events.length || action.type === 'team') { ctl.reset(); draw(); if (events.length) show.run({ before, after: state, events, redraw: () => drawStage(null), done: () => {} }); return; }
     // 전장에서 장면을 보여 주는 동안 손패는 기다린다
     const [nextViewer, nextFresh] = [viewer, fresh]; const gone = S.goneCards(events);
@@ -146,7 +147,6 @@
     setup, submit, resume,
     command: {
       undo,
-      caught: () => act({ type: 'caught' }),
       home: () => (state && state.phase !== 'over' && !$('game').hidden ? askLeave() : goHome()),
       'leave-now': goHome,
       again: () => { U.closeDialog(); start(state.players.length, state.players.map((p) => p.name)); },

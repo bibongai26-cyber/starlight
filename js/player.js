@@ -17,7 +17,7 @@
   let viewer = 0;        // 지금 보는 자리
   let turn = null;       // 방금 전 차례
   let phase = null;
-  let picked = 0;        // 합체 공격에 카드를 고른 사람 수
+  let picked = 0;        // 합체 공격이나 쉼터에서 고른 사람 수
   let hands = {};        // 자리 → 방금 전 손패의 카드 id
   let fresh = [];        // 새로 뽑은 카드
   let helping = false;   // 도와 달라는 소리를 이미 냈는지
@@ -76,7 +76,7 @@
         viewer = priv.seats.includes(pub.turn) ? pub.turn : priv.seats[0];
       }
       const called = mine && pub.turn !== turn && turn !== null; // 내 차례가 됐거나, 합체 공격이 시작됐거나
-      const ring = called || (pub.team && phase !== 'team');
+      const ring = called || (pub.team && phase !== 'team') || (pub.rest && phase !== 'rest'); // 모두 함께 고를 때도
       if (ring) { sfx('myturn'); if (!pub.test) buzz(80); }
       // 막을 힘이 모자라는 동료를 내가 도울 수 있을 때
       const helpful = pub.needHelp && !mine && !pub.show && !pub.assisted.includes(viewer) && priv.hands[viewer] && priv.hands[viewer].some((c) => c.kind === 'ally' && !['combo', 'taunt'].includes(c.effect));
@@ -91,7 +91,8 @@
       }
       // 테스트 플레이의 합체 공격: 한 사람이 고르면 아직 안 고른 사람 손패로
       if (pub.test && pub.team && pub.team.done.length > picked) viewer = U.nextPicker({ team: { need: pub.team.need, cards: priv.team }, turn: pub.turn }, viewer);
-      picked = pub.team ? pub.team.done.length : 0;
+      if (pub.test && pub.rest && Object.keys(pub.rest.picks).length > picked) viewer = U.nextPicker({ rest: pub.rest, players: pub.players, turn: pub.turn }, viewer);
+      picked = pub.team ? pub.team.done.length : pub.rest ? Object.keys(pub.rest.picks).length : 0;
       turn = pub.turn; phase = pub.phase;
     }
     draw();
@@ -109,7 +110,7 @@
   function send(body, seat) {
     if (!pub || !net) return;
     if (!net.send({ ...body, seat: seat === undefined ? viewer : seat, rev: pub.rev })) { root.SE_MAIN.notice('큰 화면과 다시 잇는 중', true); return; }
-    if (body.type !== 'offer' && body.type !== 'join') { // 답이 올 때까지 다시 누르지 못하게. 답이 없으면 2.5초 뒤 풀림
+    if (!['offer', 'join', 'rest'].includes(body.type)) { // 답이 올 때까지 다시 누르지 못하게. 답이 없으면 2.5초 뒤 풀림
       clearTimeout(waiting);
       waiting = setTimeout(() => { waiting = 0; draw(); }, 2500);
       draw();
@@ -123,7 +124,7 @@
     const state = S.clientState(pub, priv);
     if (!ctl) {
       ctl = root.SE_HANDCTL.create($('hand'), {
-        online: true, onAction: send, onOffer: (card, seat) => send({ type: 'offer', card }, seat), onJoin: (card, seat) => send({ type: 'join', card }, seat),
+        online: true, onAction: send, onOffer: (card, seat) => send({ type: 'offer', card }, seat), onJoin: (card, seat) => send({ type: 'join', card }, seat), onRest: (pick, seat) => send({ type: 'rest', pick }, seat),
         onTab: (i) => { viewer = i; fresh = []; draw(); },
       });
     }

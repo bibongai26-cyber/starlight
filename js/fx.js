@@ -19,6 +19,7 @@
   let list = [];
   let mood = null;              // 적 둘레에 늘 떠다니는 입자 { suit, box, rate }
   let due = 0;
+  let busy = false;             // 장면이 펼쳐지는 중 (입자가 많다)
 
   function open() {
     if (cv) return;
@@ -80,10 +81,11 @@
   const SOLID = ['smoke', 'shard', 'leaf', 'drop', 'paper', 'veil']; // 나머지는 빛이라 더해서 밝게 그린다
 
   function tick(now) {
+    if (mood && !busy && now - prev < 30) { raf = requestAnimationFrame(tick); return; } // 잔잔할 때는 초당 30장이면 충분하다
     const real = (now - prev) / 1000; prev = now;
     const dt = Math.min(0.05, real);
     // 계속 느리면(초당 35장 아래) 입자를 줄인다
-    slow = slow * 0.95 + (real > 0.028 ? 0.05 : 0);
+    slow = slow * 0.95 + (busy && real > 0.028 ? 0.05 : 0);
     if (slow > 0.6 && q > 0.35) { q *= 0.75; slow = 0; smooth = 0; }
     smooth = real < 0.02 ? smooth + real : 0;
     if (smooth > 3 && q < 1) { q = Math.min(1, q * 1.2); smooth = 0; } // 다시 매끄러워지면 천천히 되돌린다
@@ -102,6 +104,7 @@
       alive.push(p);
     }
     list = alive;
+    busy = list.length > 60;
     for (const light of [false, true]) {
       g.globalCompositeOperation = light ? 'lighter' : 'source-over';
       for (const p of list) if (p.t >= 0 && SOLID.includes(p.type) !== light) DRAW[p.type](p, p.t / p.life);

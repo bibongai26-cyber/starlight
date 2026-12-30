@@ -13,14 +13,13 @@
     'cast-fire': 1, 'cast-water': 1, 'cast-wind': 1, 'cast-earth': 1, 'cast-electric': 1,
     'hit-fire': 2, 'hit-water': 2, 'hit-wind': 2, 'hit-earth': 2, 'hit-electric': 2, heavy: 1, strong: 1, weak: 1, blast: 1,
     heal: 1, supply: 1, guard: 1, combo: 1, taunt: 1, star: 1, mage: 1, hex: 1, brew: 1, gamble: 1, scout: 1, give: 1, step: 1,
-    'minion-water': 1, 'minion-fire': 1, 'minion-wind': 1, 'minion-earth': 1, 'minion-electric': 1,
-    'general-water': 1, 'general-fire': 1, 'general-wind': 1, 'general-earth': 1, 'general-electric': 1, boss: 1,
+    slime: 1, goblin: 1, skeleton: 1, lizard: 1, orc: 1, imp: 1, knight: 1, lich: 1, vampire: 1, dragon: 1, leviathan: 1, archdemon: 1, boss: 1,
     land: 1, stomp: 1, 'boss-in': 1, warn: 1, lunge: 1, block: 2, dizzy: 1, defeat: 1, 'defeat-big': 1, 'defeat-boss': 1, recruit: 1,
     crisis: 1, heart: 1, revive: 1, win: 1, lose: 1, firework: 2, team: 1, ready: 1, 'count-1': 1, 'count-2': 1, 'count-3': 1, strike: 1,
-    witch: 1, clown: 1, golem: 1, thief: 1, steal: 1, caught: 1,
+    witch: 1, clown: 1, thief: 1, steal: 1, crash: 1, fallen: 1, shelter: 1, choose: 1,
   };
   // 손패 기기에서 쓰는 것부터 받는다
-  const FIRST = ['tap', 'pick', 'unpick', 'throw', 'deal', 'myturn', 'offer', 'nope', 'page', 'shut', 'help', 'join', 'steal'];
+  const FIRST = ['tap', 'pick', 'unpick', 'throw', 'deal', 'myturn', 'offer', 'nope', 'page', 'shut', 'help', 'join', 'steal', 'choose'];
 
   let pref = { on: true, vol: 0.8 };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* 저장 불가 환경 */ }

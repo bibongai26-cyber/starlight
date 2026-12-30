@@ -26,11 +26,12 @@
     return {
       ...extra, offers: hideOffers(extra.offers || []), schema, rules, enemyIndex, turn, phase, crisis, passStreak, combo, back, assisted, reviveTokens, teamTokens, result, stats,
       canTeam: E.canTeam(state),
+      rest: state.rest, // 쉼터에서 고른 것은 모두에게 보인다
       team: state.team && { need: state.team.need, done: teamDone(state) }, // 누가 골랐는지만. 무슨 카드인지는 비밀
       stolen: state.stolen && { player: state.stolen.player },
       players: state.players.map((p) => ({ name: p.name, job: p.job, used: p.used, count: p.hand.length })),
       deck: state.deck.length, discard: state.discard.length,
-      enemies: state.enemies.map((e, i) => (i <= enemyIndex ? e : { tier: e.tier, tierName: e.tierName, outcome: null })),
+      enemies: state.enemies.map((e, i) => (i <= enemyIndex ? e : { tier: e.tier, rest: e.rest, outcome: null })),
       needHelp: needHelp(state),
     };
   }

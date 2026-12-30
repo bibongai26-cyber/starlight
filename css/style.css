@@ -64,8 +64,8 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .mark.defeated { fill: var(--bone); stroke: var(--bone); }
 .mark.recruited { fill: var(--brass); stroke: var(--brass); }
 .mark.now { stroke: var(--tone); stroke-width: 3; }
-.mark.boss { fill: #94a5a3; stroke: none; }
-.mark.boss.now { fill: var(--tone); }
+.mark.pic { fill: #94a5a3; stroke: none; } .mark.pic.now { fill: var(--tone); }
+.mark.camp { fill: #b98434; } .mark.camp.defeated { fill: var(--bone); } .mark.camp.now { fill: #ffb35c; }
 
 .scene { position: relative; flex: 1; min-height: 170px; display: grid; place-items: end center; }
 .scene::before { content: ''; position: absolute; inset: 0; z-index: -2; background: url(../img/ridges.svg) center bottom / cover no-repeat; }
@@ -73,8 +73,8 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 /* 등 뒤의 빛: 적의 속성 색 */
 .monster-wrap::before { content: ''; position: absolute; z-index: -1; inset: -22% -12%; background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 78%, transparent), color-mix(in srgb, var(--tone) 34%, transparent) 55%, transparent); }
 .monster { display: block; height: clamp(140px, 24dvh, 420px); width: auto; max-width: 78vw; object-fit: contain; object-position: bottom; filter: drop-shadow(0 6px 8px #000a) drop-shadow(0 0 1px #000); }
-.minion .monster { height: clamp(118px, 19dvh, 330px); }
-.boss .monster { height: clamp(160px, 27dvh, 480px); }
+.wanderer .monster { height: clamp(112px, 18dvh, 320px); } .invader .monster { height: clamp(124px, 20dvh, 350px); }
+.ruler .monster { height: clamp(160px, 27dvh, 480px); }
 .monster-wrap.fly { margin-bottom: 48px; }
 .party { position: absolute; inset: auto 0 14px; display: flex; gap: 2%; padding: 0 5%; font-size: 40px; color: #070c0e; }
 .party span { filter: drop-shadow(0 -1px 0 #7f9694); }
@@ -108,11 +108,9 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .last { height: 36px; margin: 8px 0; display: flex; justify-content: center; align-items: center; gap: 6px; }
 .mini { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border-radius: 4px; font: 800 18px/1 var(--display); background: var(--suit); color: var(--on); }
 .mini .icon { font-size: 16px; }
-.mini.normal, .mini.enemy { background: var(--bone); color: var(--suit); }
-.mini.normal.suit-electric { color: #6d5300; }
 .mini.ally { background: #46575c; color: #fff; box-shadow: inset 0 0 0 1.5px #9fb0b0; }
 .mini.ally[class*=suit] { background: var(--suit); color: var(--on); }
-.mini.special { box-shadow: inset 0 0 0 1.5px var(--brass); }
+.mini.normal, .mini.enemy, .mini.special { box-shadow: inset 0 0 0 1.5px var(--brass); }
 .mini.skill { background: #050709; color: var(--bone); box-shadow: inset 0 0 0 1.5px var(--bone); }
 .chip { display: inline-flex; align-items: center; gap: 6px; font: 800 19px/1 var(--display); }
 .chip .icon { font-size: 19px; }
@@ -153,15 +151,10 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .card b { font: 800 31px/1 var(--display); }
 .card > .icon { font-size: 42px; }
 /* 일반: 양피지 / 특수: 속성색에 놋쇠 테 / 동료: 푸른 천 / 스킬: 별밤 */
-.card.normal { background: radial-gradient(#f3ead4, #d9c9a4); color: var(--suit); box-shadow: inset 0 0 0 3px #f3ead4, inset 0 0 0 4.5px var(--suit), 0 3px 5px #0009; }
-.card.normal b { color: var(--ink); }
-.card.special { background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--suit) 72%, #fff) 0, var(--suit) 46%, color-mix(in srgb, var(--suit) 62%, #000)); color: var(--on); box-shadow: inset 0 0 0 2px var(--brass), inset 0 0 0 3.5px #0007, 0 3px 5px #0009; }
-.card.normal, .card.enemy { background: radial-gradient(#f3ead4, #d9c9a4); color: var(--suit); box-shadow: inset 0 0 0 3px #f3ead4, inset 0 0 0 4.5px var(--suit), 0 3px 5px #0009; }
-.card.enemy b { color: var(--ink); }
+.card.normal, .card.special, .card.enemy { background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--suit) 72%, #fff) 0, var(--suit) 46%, color-mix(in srgb, var(--suit) 62%, #000)); color: var(--on); box-shadow: inset 0 0 0 2px var(--brass), inset 0 0 0 3.5px #0007, 0 3px 5px #0009; }
 .thumb { width: 92%; height: 52px; object-fit: contain; filter: drop-shadow(0 1px 1px #000); }
 /* 노란 속성은 양피지 위에서 테두리를 둘러 또렷하게 */
-.card.normal.suit-electric > .icon, .mini.normal.suit-electric .icon { color: #f0bd00; stroke: #4d3a00; stroke-width: 22; paint-order: stroke; overflow: visible; }
-.card.special.suit-electric { background: radial-gradient(circle at 50% 62%, #ffe77a 0, var(--suit) 46%, #a97f06); }
+.card.normal.suit-electric, .card.special.suit-electric, .card.enemy.suit-electric { background: radial-gradient(circle at 50% 62%, #ffe77a 0, var(--suit) 46%, #a97f06); }
 .card.ally { background: linear-gradient(#5d6f74, #37464b); color: #fff; box-shadow: inset 0 0 0 2px #9fb0b0, 0 3px 5px #0009; }
 .card.skill { background: radial-gradient(circle at 50% 50%, #3a5563, #060a0d 72%); color: var(--bone); justify-content: center; box-shadow: inset 0 0 0 2px var(--bone), 0 3px 5px #0009; }
 .card.skill > .icon { font-size: 50px; }
@@ -230,7 +223,6 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .fine { margin-top: 10px; }
 .fine a { color: inherit; }
 .badge { flex: none; width: 40px; height: 40px; border-radius: 6px; display: grid; place-items: center; font-size: 25px; background: var(--suit, #3b2f22); color: var(--on, #fff); }
-.badge.paper { background: #f8f1de; color: var(--fire); box-shadow: inset 0 0 0 1.5px var(--fire); }
 .badge.ally { background: #46575c; }
 .badge.skill { background: #060a0d; color: var(--bone); }
 .wheel { display: block; width: 260px; max-width: 100%; margin: 4px auto; }
@@ -247,7 +239,7 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 @media (max-width: 899px) and (max-height: 760px) {
   .route { max-height: 44px; }
   .scene { min-height: 126px; }
-  .monster, .minion .monster, .boss .monster { height: clamp(98px, 17dvh, 136px); }
+  .monster-wrap .monster { height: clamp(98px, 17dvh, 136px); }
   .monster-wrap { margin-bottom: 14px; } .monster-wrap.fly { margin-bottom: 24px; }
   .party { font-size: 32px; bottom: 10px; } .ledge { height: 24px; }
   .foe h2 { font-size: 20px; } .crest { width: 26px; height: 26px; font-size: 16px; }
@@ -270,7 +262,7 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
   .bar { padding: 12px 22px 0; }
   .route, .foe { max-width: 560px; }
   .scene { min-height: 0; }
-  .monster { height: 42dvh; max-width: 50vw; } .minion .monster { height: 33dvh; } .boss .monster { height: 47dvh; }
+  .monster { height: 42dvh; max-width: 50vw; } .wanderer .monster { height: 32dvh; } .invader .monster { height: 35dvh; } .ruler .monster { height: 47dvh; }
   .monster-wrap { margin-bottom: 30px; } .monster-wrap.fly { margin-bottom: 84px; }
   .thumb { height: 74px; }
   .party { font-size: 74px; bottom: 26px; } .ledge { height: 52px; }
@@ -303,7 +295,7 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .big .scene { min-height: 0; } .big .scene::before { inset: -13dvh 0 0; background-size: 100% 100%; -webkit-mask-image: linear-gradient(#0000 4%, #000 46%); mask-image: linear-gradient(#0000 4%, #000 46%); }
 .big .route, .big .foe { max-width: min(860px, 74vw); }
 .big .ground { padding: 0 3vw 2dvh; }
-.big .monster { height: 39dvh; max-width: 62vw; } .big .minion .monster { height: 35dvh; } .big .boss .monster { height: 43dvh; }
+.big .monster { height: 39dvh; max-width: 62vw; } .big .wanderer .monster { height: 32dvh; } .big .invader .monster { height: 35dvh; } .big .ruler .monster { height: 43dvh; } .big .fly.fallen .monster { height: 34dvh; }
 .big .monster-wrap { margin-bottom: 3dvh; } .big .monster-wrap.fly { margin-bottom: 9dvh; }
 .big .party { font-size: clamp(38px, 9.4dvh, 104px); bottom: 3dvh; padding: 0 6vw; } .big .ledge { height: 6dvh; }
 .big .foe h2 { font-size: clamp(22px, 3.9dvh, 42px); } .big .crest { width: 1.25em; height: 1.25em; font-size: 1em; }
@@ -315,7 +307,7 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .big .hit { font-size: clamp(62px, 13dvh, 140px); }
 @media (max-width: 700px) { /* 휴대폰을 큰 화면으로 쓸 때 */
   .plates { gap: 5px; } .plates li { padding: .4em .3em; gap: .3em; } .plates .icon { display: none; }
-  .big .monster, .big .minion .monster, .big .boss .monster { height: 32dvh; max-width: 84vw; }
+  .big .monster-wrap .monster { height: 32dvh; max-width: 84vw; }
 }
 
 /* ---------- 합체 공격과 장난꾸러기 ---------- */
@@ -328,15 +320,11 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .sign { position: absolute; z-index: 1; top: 10px; right: 10px; width: min(46%, 190px); padding: 8px; display: grid; gap: 4px; justify-items: center; text-align: center; border-radius: 6px; font-size: 14px; line-height: 1.35; background: radial-gradient(#f3ead4, #d9c9a4); color: var(--ink); box-shadow: inset 0 0 0 2px #f3ead4, inset 0 0 0 3.5px #8d6222, 0 4px 10px #0009; }
 .sign.new { animation: deal .4s ease-out; }
 .sign > .icon { font-size: 34px; color: #7f1d1a; } .sign b { font: 800 1.1em/1.3 var(--display); }
-.sign button { width: 100%; min-height: 36px; border-radius: 5px; font: 800 1.05em var(--display); display: flex; justify-content: center; align-items: center; gap: 8px; background: #7f1d1a; color: #fff; }
-.sign button span { display: inline-flex; align-items: center; } .sign button:disabled { opacity: .45; }
 .big .sign { top: 3dvh; right: 2.2vw; width: clamp(200px, 21vw, 400px); padding: 2dvh 1.2vw; gap: 1.2dvh; font-size: clamp(15px, 2.7dvh, 27px); }
-.big .sign > .icon { font-size: clamp(40px, 9dvh, 92px); } .big .sign button { min-height: 6.4dvh; }
-.big .last > .icon { font-size: clamp(22px, 4dvh, 42px); }
+.big .sign > .icon { font-size: clamp(40px, 9dvh, 92px); } .big .big .last > .icon { font-size: clamp(22px, 4dvh, 42px); }
 @media (max-width: 700px) { .big .sign { width: 46%; padding: 8px; font-size: 14px; top: 7dvh; } }
 @media (max-width: 899px) { /* 한 기기로 할 때: 적을 가리지 않게 작게 */
-  .stage:not(.big) .sign { top: 2px; right: 6px; width: 116px; padding: 6px; font-size: 12px; line-height: 1.25; } .stage:not(.big) .sign > .icon { display: none; } .stage:not(.big) .sign button { min-height: 32px; }
-  .stage:not(.big) .piles { top: 4px; gap: 7px; }
+  .stage:not(.big) .sign { top: 2px; right: 6px; width: 116px; padding: 6px; font-size: 12px; line-height: 1.25; } .stage:not(.big) .sign > .icon { display: none; } .stage:not(.big)   .stage:not(.big) .piles { top: 4px; gap: 7px; }
 }
 
 /* ---------- 멈춤, 전체화면 ---------- */
@@ -428,7 +416,7 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 #fly .ghost { margin: 0; max-width: none; flex: none; animation: none; }
 .stamp { display: flex; align-items: center; gap: .2em; white-space: nowrap; font: 800 clamp(40px, 15dvh, 150px)/1.1 var(--display); color: #fff; -webkit-text-stroke: .12em #1b0805; paint-order: stroke fill; filter: drop-shadow(0 .06em .1em #000c); }
 .stamp .icon { font-size: .95em; stroke: #1b0805; stroke-width: 34; paint-order: stroke; overflow: visible; }
-.stamp.dead { color: #ffd9cc; } .stamp.join, .stamp.combo { color: #ffd76a; } .stamp.taunt { color: #ff9a6b; } .stamp.caught { color: #ff5a3c; } .stamp.win { color: #ffe38a; } .stamp.lose { color: #c9d3d6; }
+.stamp.dead { color: #ffd9cc; } .stamp.join, .stamp.combo { color: #ffd76a; } .stamp.taunt { color: #ff9a6b; } .stamp.win { color: #ffe38a; } .stamp.lose { color: #c9d3d6; }
 .title { display: grid; justify-items: center; padding: 1.2dvh 0; text-align: center; background: linear-gradient(90deg, #0000, #05090cd9 22% 78%, #0000); }
 .title small { font: 800 clamp(16px, 3.4dvh, 34px)/1.3 var(--display); color: var(--brass); } .title b { font: 800 clamp(34px, 10dvh, 104px)/1.15 var(--display); color: #fff; text-shadow: 0 0 .35em var(--suit, #7c4dff), 0 .04em .1em #000; }
 .title.boss b { font-size: clamp(44px, 15dvh, 160px); }
@@ -475,3 +463,14 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .corner { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; } .corner button { width: 48px; height: 48px; display: grid; place-items: center; font-size: 26px; }
 .vol { display: flex; align-items: center; gap: 12px; min-height: 50px; margin-top: 12px; font-size: 26px; color: #4b3a22; } .vol input { flex: 1; min-width: 0; height: 34px; accent-color: #7f1d1a; }
 @media (max-width: 599px) { .me .snd { display: none; } } /* 좁은 휴대폰: 소리는 메뉴의 크기 조절로 */
+
+/* ---------- 단계, 쉼터, 쓰러짐 ---------- */
+.foe h2 small { font: 500 max(.52em, 13px)/1 var(--text); color: #b4c3c2; align-self: center; }
+.title.camping b { color: #ffe3a8; text-shadow: 0 0 .4em #ff8a1e, 0 .04em .1em #000; }
+.resting .camp { height: clamp(120px, 21dvh, 340px); animation: none; } .big .resting .camp { height: 40dvh; }
+.stage[data-phase=rest] .scene::after { content: ''; position: absolute; z-index: -1; inset: 30% 0 0; pointer-events: none; background: radial-gradient(50% 70% at 50% 80%, #ff9a3a4d, #0000); animation: danger 2.2s ease-in-out infinite alternate; }
+.rest-menu { list-style: none; padding: 0; display: flex; justify-content: center; gap: 1.2em; font-size: clamp(14px, 2.7dvh, 28px); } .rest-menu li { flex: 1; max-width: 12em; display: grid; justify-items: center; gap: .5em; padding: .8em .5em; border-radius: 8px; background: #1b2529; box-shadow: inset 0 0 0 1.5px #b98434; text-align: center; line-height: 1.3; } .rest-menu .icon { font-size: 2.6em; color: #ffb35c; } .rest-menu b { font-family: var(--display); }
+.rest-pick { flex: 1; min-width: 0; min-height: 92px; position: relative; display: grid; justify-items: center; align-content: center; gap: 6px; padding: 8px 4px; border-radius: 8px; font: 800 15px/1.2 var(--display); color: var(--bone); background: #26221d; box-shadow: inset 0 0 0 1.5px #b98434; } .rest-pick .icon { font-size: 34px; color: #ffb35c; }
+.rest-pick small { position: absolute; top: 5px; right: 7px; font: 500 13px/1 var(--text); color: var(--brass); } .rest-pick[aria-pressed=true] { background: linear-gradient(#e2b866, #b98434); color: #21180b; box-shadow: none; } .rest-pick[aria-pressed=true] :is(.icon, small) { color: #21180b; } .rest-pick:disabled { opacity: .4; }
+.party .down { rotate: 80deg; opacity: .8; }
+.hand.full.myturn [data-do=revive] { animation: lit 1s ease-in-out infinite alternate; }

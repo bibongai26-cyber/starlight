@@ -4,7 +4,7 @@
  */
 (function (root) {
   const CONFIG = {
-    version: '0.9.0',   // 올릴 때마다 바꾸고, index.html 의 ?v= 도 같게 (안 바꾸면 기기에 옛 파일이 남음)
+    version: '0.10.0',   // 올릴 때마다 바꾸고, index.html 의 ?v= 도 같게 (안 바꾸면 기기에 옛 파일이 남음)
 
     // 속성. beats: 이 속성이 이기는 속성 (물 > 불 > 바람 > 땅 > 전기 > 물)
     suits: {
@@ -41,20 +41,54 @@
       wild: { name: '별빛', text: '반격 없이 다음 차례를 정하기. 다른 카드와 함께 내도 된다' },
     },
 
-    // 적 단계: 위에서부터 차례대로 나옵니다. (count 적 수, 최대 5 / value 포섭했을 때 카드 값)
-    tiers: [
-      { id: 'minion',  name: '졸개', count: 3, value: 10 },
-      { id: 'general', name: '장군', count: 3, value: 15 },
-      { id: 'boss',    name: '마왕', count: 1, value: 0 },
-    ],
+    // 적의 다섯 단계. 세기는 지배자 > 타락자 > 초월자 > 침략자 > 방황자 라서 중간에 고비가 한 번 온다
+    // value: 포섭했을 때 카드 값, foes: 그 단계에 나오는 적
+    tiers: {
+      wanderer:  { name: '방황자', value: 10, foes: ['slime', 'goblin', 'skeleton'] },
+      invader:   { name: '침략자', value: 12, foes: ['lizard', 'orc', 'imp'] },
+      fallen:    { name: '타락자', value: 16, foes: ['knight', 'lich', 'vampire'] },   // 중간보스
+      ascendant: { name: '초월자', value: 14, foes: ['dragon', 'leviathan', 'archdemon'] },
+      ruler:     { name: '지배자', value: 0,  foes: ['boss'] },
+    },
+    // 적과 속성. 적마다 어울리는 속성만 나오고, 속성에 따라 이름 앞의 말과 그림이 달라진다 (img/foes/적-속성.webp)
+    foes: {
+      slime:     { name: '슬라임',     suits: { water: '물결의', fire: '용암의', earth: '진흙의' } },
+      goblin:    { name: '고블린',     suits: { earth: '바위굴의', wind: '돌풍의', fire: '횃불의' } },
+      skeleton:  { name: '해골병사',   suits: { electric: '번개의', earth: '무덤의', water: '서리의' } },
+      lizard:    { name: '리자드맨',   suits: { water: '파도의', wind: '질풍의', earth: '늪지의' } },
+      orc:       { name: '오크',       suits: { earth: '대지의', fire: '화염의', electric: '천둥의' } },
+      imp:       { name: '임프',       suits: { fire: '불꽃의', electric: '섬광의', wind: '회오리의' } },
+      knight:    { name: '암흑기사',   suits: { wind: '칼바람의', fire: '업화의', electric: '뇌전의' } },
+      lich:      { name: '리치',       suits: { electric: '낙뢰의', water: '빙하의', earth: '묘지의' } },
+      vampire:   { name: '뱀파이어',   suits: { water: '안개의', wind: '밤바람의', fire: '핏빛 불꽃의' } },
+      dragon:    { name: '드래곤',     suits: { fire: '홍염의', wind: '폭풍의', electric: '벼락의' } },
+      leviathan: { name: '레비아탄',   suits: { water: '심해의', electric: '뇌우의', wind: '태풍의' } },
+      archdemon: { name: '아크데몬',   suits: { fire: '지옥불의', earth: '나락의', electric: '흑뢰의' } },
+      boss:      { name: '마왕 그믐',  suits: null }, // 속성은 다섯 가지 중 무작위
+    },
 
-    // 졸개는 매우 약하게, 장군은 평범하게, 마왕은 매우 세게. tests/simulate.js 로 승률 70% 안팎에 맞춘 값
-    // 어려우면 마왕의 공격력(atk의 마지막 숫자)을 1~2씩 낮추세요.
-    // 인원별: 손패 수, 스킬 카드 장수, 체력과 공격력 [졸개, 장군, 마왕]
+    // 원정 길: 적의 수는 판마다 5~10명 중 무작위 (쉼터는 빼고 센 수). rest 는 쉼터
+    paths: {
+      5:  ['wanderer', 'invader', 'invader', 'ascendant', 'ruler'],
+      6:  ['wanderer', 'wanderer', 'invader', 'invader', 'ascendant', 'ruler'],
+      7:  ['wanderer', 'invader', 'invader', 'fallen', 'rest', 'ascendant', 'ascendant', 'ruler'],
+      8:  ['wanderer', 'wanderer', 'invader', 'invader', 'fallen', 'rest', 'ascendant', 'ascendant', 'ruler'],
+      9:  ['wanderer', 'wanderer', 'invader', 'fallen', 'rest', 'ascendant', 'ascendant', 'fallen', 'rest', 'ascendant', 'ruler'],
+      10: ['wanderer', 'wanderer', 'invader', 'invader', 'fallen', 'rest', 'ascendant', 'ascendant', 'fallen', 'rest', 'ascendant', 'ruler'],
+    },
+    // 쉼터: 각자 하나씩 고르기. 손패 가득 채우기 / 스킬 카드 1장 / 부활 토큰 token개 (둘이 골라야 1개)
+    rest: { token: 0.5 },
+
+    // 인원별 손패 수, 스킬 카드 장수, 단계별 체력과 공격력. tests/simulate.js 로 승률 70% 안팎에 맞춘 값
+    // 어려우면 ruler(지배자)와 fallen(중간보스)의 atk 를 1~2씩 낮추세요.
     players: {
-      3: { hand: 7, skills: { wild: 2 }, hp: [8, 20, 40], atk: [3, 8, 17] },
-      4: { hand: 6, skills: { wild: 2 }, hp: [8, 20, 45], atk: [3, 9, 18] },
-      5: { hand: 6, skills: { wild: 3 }, hp: [9, 22, 55], atk: [3, 10, 23] },
+      3: { hand: 7, skills: { wild: 2 }, hp: { wanderer: 8, invader: 14, fallen: 28, ascendant: 20, ruler: 40 }, atk: { wanderer: 3, invader: 7, fallen: 19, ascendant: 13, ruler: 24 } },
+      4: { hand: 6, skills: { wild: 2 }, hp: { wanderer: 8, invader: 14, fallen: 30, ascendant: 20, ruler: 44 }, atk: { wanderer: 3, invader: 7, fallen: 20, ascendant: 14, ruler: 25 } },
+      5: { hand: 6, skills: { wild: 3 }, hp: { wanderer: 8, invader: 15, fallen: 35, ascendant: 23, ruler: 54 }, atk: { wanderer: 3, invader: 8, fallen: 25, ascendant: 17, ruler: 30 } },
+    },
+    // 길이(적의 수)에 따라 위의 값에 곱하는 배수. 쉼터가 있는 긴 원정은 그만큼 적도 세다
+    scale: {
+      5: { hp: 1, atk: 1.04 }, 6: { hp: 0.98, atk: 0.98 }, 7: { hp: 1.06, atk: 1.18 }, 8: { hp: 1.05, atk: 1.17 }, 9: { hp: 1.08, atk: 1.28 }, 10: { hp: 1.06, atk: 1.25 },
     },
     defaultPlayers: 4,
     reviveTokens: 1,      // 부활 토큰 수 (팀 전체 공용)
@@ -63,19 +97,18 @@
     teamAttacks: 2,
     teamShare: 0.5,       // 합체 공격에서 동료들의 피해 배수 (시작한 사람은 1배)
 
-    // 장난꾸러기: 한 판에 count명의 적(첫 적과 마왕 빼고)에게 무작위로 붙고, 그 적을 물리치면 끝난다
-    // talk 는 사람이 지키는 규칙. 어기면 큰 화면의 "들켰다!"를 눌러 그 적의 공격력 +1 (적마다 maxCaught번까지)
+    // 장난꾸러기: 한 판에 count명의 적(첫 적과 지배자 빼고)에게 무작위로 붙고, 그 적을 물리치면 끝난다
+    // 말 규칙은 사람이 지키는 것. 어겨도 벌칙은 없고 웃고 넘어간다
     pranks: {
-      count: 2, maxCaught: 3,
+      count: 2,
       list: {
-        witch: { name: '침묵의 마녀',        text: '말 금지! 몸짓으로만', talk: true },
-        clown: { name: '거꾸로 광대',        text: '뭐든지 반대로 말하기!', talk: true },
-        golem: { name: '메아리 골렘',        text: '앞사람의 기술 이름을 따라 외치고, 내 기술 이름 짓기!', talk: true },
+        witch: { name: '침묵의 마녀',        text: '말 금지! 몸짓으로만' },
+        clown: { name: '거꾸로 광대',        text: '뭐든지 반대로 말하기!' },
         thief: { name: '간식 도둑 고블린',   text: '차례마다 누군가의 카드 1장을 훔친다!' },
       },
     },
 
-    // 직업: 시작할 때 겹치지 않게 무작위로 받습니다. active 는 직접 쓰는 능력
+    // 직업: 시작할 때 겹치지 않게 무작위로 받습니다. active 는 직접 쓰는 능력 (적마다 1회)
     jobs: {
       knight:    { name: '기사',     text: '내가 막을 때 방어 +2', bonus: 2 },
       guardian:  { name: '수호자',   text: '동료가 막을 때 방어 +1', bonus: 1 },
@@ -92,16 +125,7 @@
       alchemist: { name: '연금술사', text: '카드 1장을 버리고 새로 1장 뽑기', active: true, draw: 1 },
       gambler:   { name: '도박사',   text: '손패를 모두 버리고 같은 수만큼 뽑기', active: true },
     },
-    abilityPer: 'enemy',  // 직접 쓰는 능력의 충전: 'enemy' 적마다 1회 / 'tier' 졸개·장군·마왕마다 1회
-
     secondsPerTurn: 50,   // 예상 시간 계산용 (한 차례에 걸리는 시간)
-
-    // 적 이름 (단계 → 속성)
-    enemyNames: {
-      minion:  { fire: '불꽃 임프', water: '물 슬라임', wind: '바람 정령', earth: '고블린', electric: '번개 해골병사' },
-      general: { fire: '화염 드래곤', water: '리자드맨 용사', wind: '질풍의 암흑기사', earth: '오크 대장', electric: '번개 리치' },
-      boss:    { fire: '마왕 그믐', water: '마왕 그믐', wind: '마왕 그믐', earth: '마왕 그믐', electric: '마왕 그믐' },
-    },
   };
 
   root.SE_CONFIG = CONFIG;

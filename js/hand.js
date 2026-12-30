@@ -5,7 +5,7 @@
 (function (root) {
   const E = root.SE_ENGINE;
   const S = root.SE_SYNC;
-  const { icon, thumb } = root.SE_ART;
+  const { icon, thumb, tokens } = root.SE_ART;
   // 직접 쓰는 능력의 버튼 글자
   const ABILITY = { mage: '변환', shaman: '저주', commander: '전달', scout: '정찰', alchemist: '교환', gambler: '도박' };
   const NEEDS_ONE = ['commander', 'alchemist']; // 카드 1장을 먼저 골라야 하는 능력
@@ -17,7 +17,7 @@
     const nth = view.fresh.indexOf(card.id); // 새로 뽑은 카드는 차례로 하나씩
     const cls = ['card', card.kind, card.suit ? `suit-${card.suit}` : '', picked ? 'picked' : '', nth >= 0 ? 'fresh' : ''].join(' ');
     const s = suit || card.suit;
-    const rel = s && state && E.affinity(state, s, E.enemyOf(state).suit);
+    const rel = s && state && state.phase !== 'rest' && E.affinity(state, s, E.enemyOf(state).suit);
     const mark = rel ? `<i class="${rel}">${rel === 'strong' ? '▲' : '▼'}</i>` : '';
     let body; let label;
     if (card.kind === 'skill') {
@@ -27,10 +27,10 @@
       const S = card.suit ? config.suits[card.suit].name : '';
       const fx = card.effect ? config.effects[card.effect] : null;
       label = `${KIND[card.kind]} ${S} ${card.value || ''}${fx ? `. ${fx.name}` : ''}${rel ? `. ${rel === 'strong' ? '유리' : '불리'}` : ''}`;
-      // 가운데 그림: 특수와 효과 카드는 효과, 나머지는 속성. 아래 동그라미: 특수는 속성, 동료는 악수
-      const main = card.kind === 'enemy' ? thumb(card.tier, card.art) : icon(card.effect || card.suit);
-      const pip = card.kind === 'ally' ? 'ally' : card.kind === 'normal' ? null : card.suit; // 포섭한 적은 그림이 적이라 속성을 동그라미로
-      body = `${card.value ? `<b>${card.value}</b>` : ''}${main}${pip ? `<span class="pip">${icon(pip)}</span>` : ''}`;
+      // 일반과 특수는 같은 모양이고, 가운데의 추가 효과 그림만 다르다 (일반은 비어 있고, 포섭한 적은 그 적). 아래 동그라미는 속성, 동료는 악수
+      const main = card.kind === 'enemy' ? thumb(card.art) : card.kind === 'normal' ? '' : icon(card.effect || card.suit);
+      const pip = card.kind === 'ally' ? 'ally' : card.suit;
+      body = `${card.value ? `<b>${card.value}</b>` : ''}${main}<span class="pip">${icon(pip)}</span>`;
     }
     return `<button type="button" class="${cls}" ${nth > 0 ? `style="animation-delay:${nth * 80}ms"` : ''} data-card="${card.id}" aria-pressed="${picked}" aria-label="${label}" ${enabled ? '' : 'disabled'}>${body}${mark}${order ? `<em>${order}</em>` : ''}</button>`;
   }
@@ -50,6 +50,7 @@
     const { state, viewer, offers } = view;
     if (state.phase === 'taunt') return `<p>${icon('taunt')} ${root.SE_ESC(state.players[state.turn].name)}의 도발! 고르는 중</p>`;
     if (state.phase === 'over') return `<p>${state.result === 'win' ? '원정 성공!' : '원정 실패'}</p>`;
+    if (state.phase === 'crisis') return `<p class="bad">${root.SE_ESC(state.players[state.turn].name)} 쓰러졌다!</p>`;
     if (offers.some((o) => o.player === viewer)) return `<p>${icon('ally')} 보태는 중</p>`;
     const canHelp = state.players[viewer].hand.some((c) => E.assistCard(state, c)) && !state.assisted.includes(viewer);
     if (view.needHelp && canHelp) return `<p class="bad">${icon('ally')} 막을 힘이 모자라다! 도와주자</p>`;
@@ -65,6 +66,7 @@
       if (!state.team.need.includes(view.viewer)) return `<p>${icon('team')} 낼 카드가 없다. 응원하자!</p>`;
       return state.team.cards[view.viewer] ? `<p>${icon('team')} 모두 고르기를 기다리는 중</p>` : `<p class="good">${icon('team')} 합체 공격! 한 장 고르기</p>`;
     }
+    if (state.phase === 'rest') return state.rest.picks[view.viewer] ? `<p>${icon('revive')} 모두 고르기를 기다리는 중</p>` : `<p class="good">${icon('revive')} 쉼터! 하나 고르기</p>`;
     if (!mine) return waitingHtml(view);
     const hand = state.players[state.turn].hand;
     const enemy = E.enemyOf(state);
@@ -75,7 +77,7 @@
       const d = view.defense;
       return `<span class="versus solo">${chip('attack', d.counter + minus, d.ok ? '' : 'bad', '막아야 할 공격')}${chip('defense', d.got + plus, d.ok ? 'good' : '', '방어')}</span>${view.short ? '<p class="bad">아직 모자라다!</p>' : ''}`;
     }
-    if (state.phase === 'crisis') return `<p>${state.crisis === 'counter' ? `${chip('attack', E.counterOf(state), 'bad', '공격')} 막을 수 없다!` : '낼 카드가 없다!'}</p>`;
+    if (state.phase === 'crisis') return `<p class="bad">${state.crisis === 'counter' ? '쓰러졌다!' : '낼 카드가 없다!'}</p>`;
     if (state.phase === 'chooseNext') return `<p>${icon('wild')} 다음은 누구?</p>`;
     if (state.phase === 'taunt') return `<p>${icon('taunt')} 반격을 누가 받을까?</p>`;
     if (state.phase === 'scout') return '<p>뽑을 순서대로 누르기</p>';
@@ -111,20 +113,34 @@
   const people = (state, filter, attr) => `<div class="choices">${state.players.map((p, i) => (filter(i) ? { p, i } : null)).filter(Boolean)
     .map(({ p, i }) => `<button type="button" class="main" ${attr}="${i}">${p.job ? icon(p.job) : ''}${root.SE_ESC(p.name)}</button>`).join('')}</div>`;
 
+  // 쉼터에서 고르기. 아래 숫자는 그것을 고른 사람 수
+  function restHtml({ state, viewer, config }) {
+    const { picks } = state.rest;
+    const room = state.rules.handLimit - state.players[viewer].hand.length;
+    const option = (id, pic, text, off) => {
+      const n = Object.values(picks).filter((x) => x === id).length;
+      return `<button type="button" class="rest-pick" data-rest="${id}" aria-pressed="${picks[viewer] === id}" ${off ? 'disabled' : ''}>${icon(pic)}<b>${text}</b><small>${n ? `${n}명` : ''}</small></button>`;
+    };
+    return option('hand', 'draw', room > 0 ? `손패 +${room}` : '손패 가득', room <= 0)
+      + Object.entries(config.skills).map(([id, s]) => option(id, id, `${s.name} 카드`)).join('')
+      + option('token', 'revive', `부활 ${tokens(state.rules.restToken)}개`);
+  }
+
   function actionsHtml(view, mine) {
     const { state, plan, picked, mode, suit } = view;
     const me = state.players[state.turn];
     if (view.paused && view.paused.length) return '';
     if (view.online && state.phase === 'over') return '<button type="button" class="main" data-do="again">새 게임</button>';
     if (state.phase === 'team') return mine ? '<button type="button" class="side wide" data-do="cancel">그만두기</button>' : '';
+    if (state.phase === 'rest') return restHtml(view);
     if (view.online && !view.all && !mine) return '';
     if (!mine) return `<button type="button" class="main" data-do="follow">${root.SE_ESC(me.name)} 차례로</button>`;
     if (state.phase === 'chooseNext') return people(state, () => true, 'data-next');
     if (state.phase === 'taunt') return people(state, () => true, 'data-taunt');
-    if (state.phase === 'crisis') return `<button type="button" class="main" data-do="revive">${icon('revive')}부활</button>`;
+    if (state.phase === 'crisis') return `<button type="button" class="main" data-do="revive">${icon('revive')}부활!</button>`;
     if (state.phase === 'scout') return '<button type="button" class="main" data-do="arrange">확인</button>';
     if (state.phase === 'defend') {
-      return `<button type="button" class="main" data-do="defend" ${view.defense.ok || view.offers.length ? '' : 'disabled'}>막기</button>`;
+      return `<button type="button" class="main" data-do="defend">막기</button>`;
     }
     if (mode === 'give') return people(state, (i) => E.canReceive(state, i), 'data-give') + '<button type="button" class="side" data-do="ability">취소</button>';
     if (mode === 'shaman') return '<button type="button" class="side wide" data-do="ability">취소</button>';
@@ -140,7 +156,7 @@
   }
 
   const tabsHtml = (view) => `<div class="tabs" role="group" aria-label="손패 볼 사람">
-      ${view.state.players.map((p, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === view.viewer}" class="${i === view.state.turn ? 'now' : ''} ${S.teamDone(view.state).includes(i) ? 'done' : ''}"
+      ${view.state.players.map((p, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === view.viewer}" class="${i === view.state.turn && !view.state.rest ? 'now' : ''} ${S.teamDone(view.state).includes(i) || (view.state.rest && view.state.rest.picks[i]) ? 'done' : ''}"
         aria-label="${root.SE_ESC(p.name)} ${p.job ? view.config.jobs[p.job].name : ''} ${p.hand.length}장">${p.job ? icon(p.job) : ''}<span>${root.SE_ESC(p.name)}</span><small>${p.hand.length}</small></button>`).join('')}
     </div>`;
 
@@ -166,7 +182,7 @@
     const team = state.phase === 'team' ? state.team : null;
     const cards = scouting ? E.scouted(state) : state.players[viewer].hand;
     const n = Math.max(cards.length, 1);
-    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${(mine || (team && team.need.includes(viewer) && !team.cards[viewer])) && view.online ? 'myturn' : ''} ${view.waiting || state.show ? 'waiting' : ''}`;
+    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${(state.rest ? !state.rest.picks[viewer] : mine || (team && team.need.includes(viewer) && !team.cards[viewer])) && view.online ? 'myturn' : ''} ${view.waiting || state.show ? 'waiting' : ''}`;
     el.innerHTML = `
       ${view.online ? meHtml(view) : ''}${!view.online || view.all ? tabsHtml(view) : ''}
       <div class="prompt" aria-live="polite">${promptHtml(view, mine)}</div>

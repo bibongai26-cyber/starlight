@@ -21,21 +21,32 @@ with sync_playwright() as p:
         host.evaluate(EDIT,f); v=host.evaluate('__saved'); host.evaluate("window.onbeforeunload=null"); host.goto(URL+'css/style.css'); host.evaluate("(v)=>localStorage.setItem('starlight/host/v4',v)",v); host.goto(URL); host.wait_for_selector('.plates'); host.wait_for_function("!document.querySelector('.plates .off')",timeout=30000); host.mouse.click(5,5); calm(); g.click('#hand .tabs .now') if g.locator('#hand .tabs .now').count() else None
     def play(i=0): g.click(f'#hand [data-card="{g.evaluate(f"__v.state.players[__v.state.turn].hand.filter(c=>c.kind===`normal`)[{i}].id")}"]'); g.click('#hand [data-do=play]')
     HANDS="const all=[...s.deck,...s.players.flatMap(p=>p.hand)].filter(c=>c.kind==='normal');s.players.forEach((p,i)=>{p.job='bard';p.hand=all.splice(0,5)});"
-    load(HANDS+"s.enemyIndex=3;s.enemies[3].prank=null;")
+    load(HANDS+"s.enemyIndex=2;s.enemies[2].prank=null;s.enemies[2].hp=s.enemies[2].maxHp=40;")
     turns=g.evaluate('__v.state.stats.turns'); play(); g.wait_for_function('__v.state.show===true',timeout=3000); check('연출 중 손패 안내',"큰 화면" in g.inner_text('#hand .prompt')); check('낸 카드는 바로 손에서 빠짐',g.evaluate('__v.state.players[__v.viewer].hand.length')==4)
     check('연출이 끝나기 전에는 결과를 모름',g.evaluate('__v.state.stats.turns')==turns); t=time.time(); calm(); check('연출 뒤 새 상황 (%.1f초)'%(time.time()-t),g.evaluate('__v.state.stats.turns')==turns+1)
     # 되돌리기: 연출 도중
     host.click('[data-do=undo]'); calm(); check('되돌리기',g.evaluate('__v.state.stats.turns')==turns)
     play(); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(400); host.evaluate("document.querySelector('[data-do=undo]:not([disabled])')?.click()"); host.wait_for_timeout(500); calm(); check('연출 도중 되돌리기 뒤에도 조작됨',g.evaluate('__v.state.phase') in ('play','defend')); check('날던 카드가 남지 않음',host.evaluate("document.querySelectorAll('#fly > *').length")==0)
     # 건너뛰기
-    load(HANDS+"s.enemyIndex=3;s.enemies[3].prank=null;"); play(); host.wait_for_selector('#stage.acting'); t=time.time(); host.mouse.click(960,400); calm(); check('전장을 눌러 건너뛰기 (%.1f초)'%(time.time()-t),time.time()-t<1.2)
+    load(HANDS+"s.enemyIndex=2;s.enemies[2].prank=null;s.enemies[2].hp=s.enemies[2].maxHp=40;"); play(); host.wait_for_selector('#stage.acting'); t=time.time(); host.mouse.click(960,400); calm(); check('전장을 눌러 건너뛰기 (%.1f초)'%(time.time()-t),time.time()-t<1.2)
     # 연출 도중 나갔다 돌아오기
-    load(HANDS+"s.enemyIndex=3;s.enemies[3].prank=null;"); play(); host.wait_for_selector('#stage.acting'); g.reload(); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); host.wait_for_selector('.pause',state='detached',timeout=20000); calm(); check('연출 도중 손패 새로고침',g.evaluate('__v.state.phase') in ('play','defend'))
+    load(HANDS+"s.enemyIndex=2;s.enemies[2].prank=null;s.enemies[2].hp=s.enemies[2].maxHp=40;"); play(); host.wait_for_selector('#stage.acting'); g.reload(); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); host.wait_for_selector('.pause',state='detached',timeout=20000); calm(); check('연출 도중 손패 새로고침',g.evaluate('__v.state.phase') in ('play','defend'))
     # 연출 도중 큰 화면 새로고침
-    load(HANDS+"s.enemyIndex=3;s.enemies[3].prank=null;"); play(); host.wait_for_selector('#stage.acting'); host.reload(); host.wait_for_selector('.plates'); host.wait_for_function("!document.querySelector('.plates .off')",timeout=30000); calm(); check('연출 도중 큰 화면 새로고침',g.evaluate('__v.state.phase') in ('play','defend'))
+    load(HANDS+"s.enemyIndex=2;s.enemies[2].prank=null;s.enemies[2].hp=s.enemies[2].maxHp=40;"); play(); host.wait_for_selector('#stage.acting'); host.reload(); host.wait_for_selector('.plates'); host.wait_for_function("!document.querySelector('.plates .off')",timeout=30000); calm(); check('연출 도중 큰 화면 새로고침',g.evaluate('__v.state.phase') in ('play','defend'))
     # 승리
-    load(HANDS+"s.enemyIndex=6;s.enemies.forEach((e,i)=>{if(i<6)e.outcome='defeated'});s.enemies[6].hp=1;"); play(); host.wait_for_selector('#dialog[open]',timeout=20000); check('승리 장면 뒤 결과 창','원정 성공' in host.inner_text('#dialog')); check('승리 소리',{'defeat-boss','win','firework'}<=set(host.evaluate('SE_SOUND.heard'))); check('손패도 끝남',g.evaluate('__v.state.result')=='win'); host.screenshot(path='/tmp/win.png')
+    load(HANDS+"const n=s.enemies.length-1;s.enemyIndex=n;s.enemies.forEach((e,i)=>{if(i<n)e.outcome='defeated'});s.enemies[n].hp=1;"); play(); host.wait_for_selector('#dialog[open]',timeout=20000); check('승리 장면 뒤 결과 창','원정 성공' in host.inner_text('#dialog')); check('승리 소리',{'defeat-boss','win','firework'}<=set(host.evaluate('SE_SOUND.heard'))); check('손패도 끝남',g.evaluate('__v.state.result')=='win'); host.screenshot(path='/tmp/win.png')
+    host.click('#dialog [data-do=undo]'); calm()
+    # 막아 보고 쓰러진 뒤 부활: 처음에는 부활 버튼이 없고, 막기를 누른 뒤에 나온다
+    load(HANDS+"s.enemyIndex=2;s.reviveTokens=1;const e=s.enemies[2];e.prank=null;e.hp=e.maxHp=99;e.baseAtk=99;e.shield=0;"); play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm()
+    check('못 막는 반격도 막기부터',g.locator('#hand [data-do=defend]').is_enabled() and not g.locator('#hand [data-do=revive]').count())
+    g.click('#hand [data-do=defend]'); g.wait_for_function('__v.short',timeout=5000); check('힘이 남았으면 한 번 알려 줌','모자라다' in g.inner_text('#hand .prompt') and '모자라다' in host.inner_text('.banner')); g.click('#hand [data-do=defend]'); host.wait_for_timeout(1300); host.screenshot(path='/tmp/broken.png')
+    g.wait_for_selector('#hand [data-do=revive]',timeout=20000); host.wait_for_timeout(500); check('쓰러진 뒤 부활 버튼','쓰러졌다' in host.inner_text('.banner')); host.screenshot(path='/tmp/fallen.png'); g.screenshot(path='/tmp/fallen-hand.png'); check('쓰러지는 소리',{'crash','fallen'}<=set(host.evaluate('SE_SOUND.heard')))
+    g.click('#hand [data-do=revive]'); calm(); check('부활',g.evaluate('__v.state.reviveTokens')==0 and g.evaluate('__v.state.phase') in ('play','defend'))
+    # 쉼터: 중간보스를 물리치고 모두 고르기
+    load(HANDS+"const m=s.enemies[2];s.enemyIndex=2;m.tier='fallen';m.tierName='타락자';m.rest=true;m.prank=null;m.hp=1;s.reviveTokens=0;"); play(); g.wait_for_selector('#hand [data-rest]',timeout=20000); calm(); host.screenshot(path='/tmp/rest.png'); g.screenshot(path='/tmp/rest-hand.png')
+    for k in ('hand','token','wild','token'): g.click(f'#hand [data-rest={k}]'); g.wait_for_timeout(250)
+    host.wait_for_timeout(700); host.screenshot(path='/tmp/rest-go.png'); calm(); check('쉼터에서 고른 것을 받고 다음 적으로',g.evaluate('[__v.state.enemyIndex,__v.state.reviveTokens,__v.state.rest]')==[3,1,None]); check('쉼터 소리','shelter' in host.evaluate('SE_SOUND.heard'))
     # 소리 끄기는 기억된다
-    host.click('#dialog [data-do=undo]'); calm(); host.click('.bar [data-do=sound]'); check('소리 끄기',host.evaluate("JSON.parse(localStorage.getItem('starlight/sound')).on")==False); host.click('.bar [data-do=sound]')
+    host.click('.bar [data-do=sound]'); check('소리 끄기',host.evaluate("JSON.parse(localStorage.getItem('starlight/sound')).on")==False); host.click('.bar [data-do=sound]')
     b.close()
 print('문제',bad,'오류',errs[:5]); sys.exit(1 if bad or errs else 0)

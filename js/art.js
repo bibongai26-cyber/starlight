@@ -18,40 +18,37 @@
     return `<svg class="icon" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">${ICONS[name]}</svg>`;
   }
 
-  // 적의 전신 그림. FLYING 은 땅에서 떠 있는 적
-  const FLYING = ['minion-wind'];
-  const foeName = (tier, art) => (tier === 'boss' ? 'boss' : `${tier}-${art}`);
-  const foeSrc = (name) => `img/foes/${name}.webp`;
-  const foeFlies = (tier, art) => FLYING.includes(foeName(tier, art));
+  // 적의 전신 그림: img/foes/{적}-{속성}.webp. FLYING 은 땅에서 떠 있는 적
+  const FLYING = ['imp', 'lich'];
+  const foeFlies = (foe) => FLYING.includes(foe);
+  const foeSrc = (art) => `img/foes/${art}.webp?v=${root.SE_CONFIG.version}`;
   const loaded = new Map(); // 다시 그릴 때 깜빡이지 않게 같은 그림을 재사용
-  function foe(tier, art) {
-    const name = foeName(tier, art);
-    if (!loaded.has(name)) {
+  function picture(src, cls) {
+    if (!loaded.has(src)) {
       const img = new Image();
-      img.className = 'monster'; img.alt = ''; img.decoding = 'sync'; img.draggable = false;
-      img.src = foeSrc(name);
-      loaded.set(name, img);
+      img.className = cls; img.alt = ''; img.decoding = 'sync'; img.draggable = false;
+      img.src = src;
+      loaded.set(src, img);
     }
-    return loaded.get(name);
+    return loaded.get(src);
   }
-  /** 적 그림을 모두 미리 받아 둔다 (나타나는 장면이 끊기지 않게) */
-  let ready = false;
-  function preload() {
-    if (ready) return;
-    ready = true;
-    foe('boss');
-    for (const t of ['minion', 'general']) for (const s of Object.keys(root.SE_CONFIG.suits)) foe(t, s);
-    for (const img of loaded.values()) img.decode().catch(() => {});
+  const foe = (art) => picture(foeSrc(art), 'monster');
+  const camp = () => picture(`img/camp.webp?v=${root.SE_CONFIG.version}`, 'monster camp');
+  /** 이번 판에 나올 그림만 미리 받아 둔다 (나타나는 장면이 끊기지 않게) */
+  function preload(enemies) {
+    for (const img of [...enemies.map((e) => foe(e.art)), ...(enemies.some((e) => e.rest) ? [camp()] : [])]) if (!img.complete) img.decode().catch(() => {});
   }
-  const thumb = (tier, art) => `<img class="thumb" alt="" draggable="false" src="${foeSrc(foeName(tier, art))}">`;
+  const thumb = (art) => `<img class="thumb" alt="" draggable="false" src="${foeSrc(art)}">`;
+  /** 부활 토큰 수. 반 개는 ½ */
+  const tokens = (n) => `${Math.floor(n) || (n % 1 ? '' : 0)}${n % 1 ? '½' : ''}`;
 
   // 능선에 선 원정대. 사람 수만큼 서고, 지금 차례인 사람이 밝다
-  function party(count, turn) {
+  function party(count, turn, down) {
     let out = '';
     const left = Math.ceil(count / 2); // 적을 가리지 않게 왼쪽과 오른쪽에 나눠 선다
-    for (let i = 0; i < count; i++) out += `${i === left ? '<i></i>' : ''}<span class="${i === turn ? 'now' : ''}${i >= left ? ' right' : ''}">${icon(`party-${i + 1}`)}</span>`;
+    for (let i = 0; i < count; i++) out += `${i === left ? '<i></i>' : ''}<span class="${i === turn ? 'now' : ''}${down && i === turn ? ' down' : ''}${i >= left ? ' right' : ''}">${icon(`party-${i + 1}`)}</span>`;
     return `<div class="party" aria-hidden="true">${out}</div>`;
   }
 
-  root.SE_ART = { icon, foe, preload, foeFlies, thumb, party };
+  root.SE_ART = { icon, foe, camp, preload, foeFlies, thumb, tokens, party };
 })(globalThis);

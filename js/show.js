@@ -153,7 +153,9 @@
 
     // ---------- 적 ----------
     const foeOf = (state) => state.enemies[state.enemyIndex];
-    const voice = (enemy, opt) => say(enemy.tier === 'boss' ? 'boss' : `${enemy.tier}-${enemy.art}`, opt);
+    const voice = (enemy, opt) => say(enemy.foe, opt);
+    const ruler = (enemy) => enemy.tier === 'ruler';
+    const strongOne = (enemy) => ['fallen', 'ascendant'].includes(enemy.tier); // 하늘에서 떨어지며 나타나는 센 적
     /** 맞는 순간: 하얗게 번쩍이며 밀려난다 */
     function hurt(power) {
       const k = 2.2 * power * FX.unit() * scale();
@@ -177,7 +179,7 @@
       if (img && !img.complete) await Promise.race([img.decode().catch(() => {}), wait(1200)]);
       const b = foeBox(); const c = center(b); const s = stageBox();
       const show = (frames, opt) => anim(wrap, frames, opt);
-      if (enemy.tier === 'boss') {
+      if (ruler(enemy)) {
         // 어두워지고, 심장이 두 번 뛰고, 번개와 함께 마왕
         say('boss-in');
         FX.veil(s, '#020308', 0.88, 2.9, 0.12);
@@ -189,17 +191,19 @@
         FX.burst(c.x, c.y, 'dark', { n: 70, speed: 100, size: 4, life: 1.2 }); FX.ring(c.x, c.y, 'dark', 90 * k, { life: 1 }); FX.ring(c.x, c.y, '#ffffff', 60 * k, { life: 0.7 });
         title(enemy.tierName, enemy.name, 'boss', 1900);
         await wait(1700);
-      } else if (enemy.tier === 'general') {
+      } else if (strongOne(enemy)) {
+        const mid = enemy.tier === 'fallen'; // 중간보스: 먼저 어두워진다
+        if (mid) { say('warn'); FX.veil(s, '#120308', 0.7, 1.9, 0.2); show([{ opacity: 0 }, { opacity: 0 }], 450); await wait(450); }
         show([{ opacity: 1, transform: `translateY(${-(b.bottom - s.top) - 40}px) scale(1.15)`, easing: IN }, { opacity: 1, transform: 'translateY(0) scale(1.08,.9)', offset: 0.42, easing: OUT }, { transform: 'translateY(-2.5%) scale(.98,1.04)', offset: 0.6 }, { transform: 'none' }], 760);
         await wait(300);
-        say('stomp'); quake(2, 520);
+        say('stomp'); quake(mid ? 2.8 : 2, 520); if (mid) { FX.veil(s, '#c2371f', 0.35, 0.6, 0.05); FX.ring(c.x, b.bottom, '#ffffff', 84 * k, { flat: 0.22, life: 0.9 }); }
         FX.burst(c.x, b.bottom, 'dust', { n: 34, speed: 46, size: 6, life: 1.1, type: 'smoke', from: 10, up: 8 }); FX.burst(c.x, b.bottom, 'earth', { n: 20, speed: 70, size: 1.4, life: 1, type: 'shard', g: 160, dir: -Math.PI / 2, spread: 1, floor: b.bottom + u });
         FX.ring(c.x, b.bottom, enemy.suit, 60 * k, { flat: 0.22, life: 0.8 });
         await wait(330);
         voice(enemy); FX.burst(c.x, c.y, enemy.suit, { n: 40, speed: 60, size: 3, life: 0.9 }); FX.ring(c.x, c.y, enemy.suit, 50 * k);
         anim(img, [{ transform: 'none' }, { transform: 'scale(1.09)', offset: 0.3 }, { transform: 'scale(1.07) rotate(-1.5deg)', offset: 0.5 }, { transform: 'scale(1.07) rotate(1.5deg)', offset: 0.7 }, { transform: 'none' }], 700);
-        title(enemy.tierName, enemy.name, `suit-${enemy.suit}`, 1300);
-        await wait(850);
+        title(enemy.tierName, enemy.name, `suit-${enemy.suit}`, mid ? 1700 : 1300);
+        await wait(mid ? 1150 : 850);
       } else {
         const air = wrap.classList.contains('fly'); const dx = (s.right - c.x) * 0.9;
         if (air) show([{ opacity: 0, transform: `translate(${dx}px,-30%) scale(.5) rotate(25deg)` }, { opacity: 1, transform: `translate(${-dx * 0.18}px,-16%) scale(1.05) rotate(-9deg)`, offset: 0.6 }, { transform: 'none' }], 720);
@@ -224,6 +228,18 @@
     const low = () => { const b = foeBox(); return b.top + b.height * 0.74; }; // 카드가 모이는 높이
     const rel = (state, suit) => E.affinity(state, suit, foeOf(state).suit);
     const dropCards = (S) => { S.cards.forEach((c) => c.node.remove()); S.cards = []; };
+
+    /** 막지 못함: 카드가 깨지고 적이 그대로 덮친다 */
+    async function broken(S, enemy, me, cards) {
+      const k = scale(); const u = FX.unit(); const s = stageBox(); const b = foeBox();
+      say('crash'); quake(3, 700); FX.veil(s, '#b3170c', 0.65, 0.8, 0.06);
+      cards.forEach((x, i) => { const d = i % 2 ? 1 : -1; once(x.node, [{ transform: pose(x.spot, 1), opacity: 1 }, { transform: pose({ x: x.spot.x + d * (14 + i * 6) * u, y: x.spot.y + 30 * u }, 0.6, d * 260), opacity: 0 }], { duration: 560, easing: 'ease-out' }); FX.burst(x.spot.x, x.spot.y, 'steel', { n: 16, speed: 70, size: 1.4, life: 0.9, type: 'shard', g: 130 }); });
+      FX.burst(me.x, me.y, 'red', { n: 50, speed: 90, size: 2.4, life: 0.8 }); FX.ring(me.x, me.y, 'red', 46 * k); FX.ring(me.x, me.y, '#ffffff', 30 * k, { t: -0.06 });
+      const n = put('<i></i>', 'gash', me.x, Math.min(me.y - 10 * u, b.bottom - 10 * u)); n.style.scale = '.5'; once(n, [{ clipPath: 'inset(0 0 100% 0)', opacity: 1 }, { clipPath: 'inset(0 0 0 0)', opacity: 1, offset: 0.12 }, { clipPath: 'inset(0 0 0 0)', opacity: 0 }], { duration: 900 });
+      for (const p of seatNodes(S.before.turn)) if (!p.matches('.right')) anim(p, [{ transform: 'none' }, { transform: 'translate(-14px,6px) rotate(-3deg)' }, { transform: 'translate(12px,2px) rotate(3deg)' }, { transform: 'translate(-6px,0)' }, { transform: 'none' }], 480);
+      at(180, () => { voice(enemy, { rate: 0.9 }); FX.shake(el, 1.4, 500); });
+      await wait(820);
+    }
 
     const SCENE = {
       async play(e, S) {
@@ -325,7 +341,7 @@
 
       async defeated(e, S) {
         const enemy = foeOf(S.before); const b = foeBox(); const c = center(b); const img = $('.monster'); const k = scale(); const wrap = $('.monster-wrap');
-        if (enemy.tier === 'boss') {
+        if (ruler(enemy)) {
           say('defeat-boss');
           for (let i = 0; i < 5; i++) at(i * 210, () => { FX.hit(['fire', 'electric', 'earth', 'fire', 'electric'][i], b.left + b.width * (0.2 + 0.6 * Math.random()), b.top + b.height * (0.2 + 0.6 * Math.random()), 1.1 * k, b); hurt(1.2); quake(1.6, 260); });
           FX.rays(c.x, c.y, 'star', 95 * k, 1.8);
@@ -336,21 +352,21 @@
           await wait(1000);
           return;
         }
-        const big = enemy.tier === 'general';
+        const big = strongOne(enemy);
         say(big ? 'defeat-big' : 'defeat'); quake(big ? 2.4 : 1.4, 500); FX.veil(stageBox(), '#ffffff', big ? 0.4 : 0.22, 0.45, 0.05);
-        FX.dissolve(img, b, enemy.art, (big ? 1.4 : 1) * k); wrap.style.visibility = 'hidden';
+        FX.dissolve(img, b, enemy.suit, (big ? 1.4 : 1) * k); wrap.style.visibility = 'hidden';
         stamp('처치!', 'dead', 1000);
         await wait(big ? 950 : 750);
       },
       /** 포섭: 적이 카드가 되어 뽑기 더미로 */
       async recruited(e, S) {
         const enemy = foeOf(S.before);
-        if (enemy.tier === 'boss') { await SCENE.defeated(e, S); return; }
+        if (ruler(enemy)) { await SCENE.defeated(e, S); return; }
         const b = foeBox(); const c = center(b); const k = scale(); const deck = pile(0); const wrap = $('.monster-wrap');
         say('recruit'); FX.rays(c.x, c.y, 'gold', 62 * k, 1.5); FX.beam(c.x, b.bottom, 'gold', 13 * k, 1); FX.ring(c.x, c.y, 'gold', 46 * k);
         anim(wrap, [{ transform: 'none', filter: 'none' }, { transform: 'scale(1.08)', filter: 'brightness(2.4) sepia(1)', offset: 0.35 }, { transform: 'scale(.1) rotate(220deg)', filter: 'brightness(4)', opacity: 0.6 }], { duration: 480, easing: 'ease-in', fill: 'forwards' });
         await wait(430);
-        const n = cardNode({ id: 'x', kind: 'enemy', suit: enemy.suit, value: enemy.value, name: enemy.name, tier: enemy.tier, art: enemy.art }, cardW() * 1.25);
+        const n = cardNode({ id: 'x', kind: 'enemy', suit: enemy.suit, value: enemy.value, name: enemy.name, art: enemy.art }, cardW() * 1.25);
         FX.burst(c.x, c.y, 'gold', { n: 44, speed: 62, size: 2, life: 0.9 }); FX.twinkle(c.x, c.y, 'gold', 20, 16 * k);
         const a = n.animate([{ transform: pose(c, 0.1, -180), opacity: 0 }, { transform: pose(c, 1.15, 6), opacity: 1, offset: 0.26 }, { transform: pose(c, 1), opacity: 1, offset: 0.34 }, { transform: pose(c, 1), opacity: 1, offset: 0.68 }, { transform: pose(deck, 0.12, 200), opacity: 0.8 }], { duration: 1150, easing: 'ease-in-out', fill: 'both' });
         a.finished.then(() => n.remove(), () => n.remove());
@@ -381,7 +397,7 @@
       async counter(e, S) {
         S.fresh();
         const enemy = foeOf(S.after); const b = foeBox(); const c = center(b); const to = center(seat(e.player)); const k = scale();
-        voice(enemy, { vol: enemy.tier === 'boss' ? 1 : 0.9, rate: 0.94 }); say('warn', { vol: 0.8 });
+        voice(enemy, { vol: ruler(enemy) ? 1 : 0.9, rate: 0.94 }); say('warn', { vol: 0.8 });
         FX.veil(stageBox(), '#5a0a06', 0.42, 0.9, 0.25);
         anim($('.monster'), [{ transform: 'none', filter: 'none' }, { transform: 'scale(.93,.96) translateY(2%)', offset: 0.18 }, { transform: 'scale(1.14)', filter: 'brightness(1.25) saturate(1.5) drop-shadow(0 0 18px #ff3a1f)', offset: 0.42 }, { transform: 'scale(1.12) rotate(-1.6deg)', offset: 0.56 }, { transform: 'scale(1.12) rotate(1.6deg)', offset: 0.7 }, { transform: 'none', filter: 'none' }], 760);
         at(200, () => { FX.ring(c.x, c.y, 'red', 42 * k); FX.burst(c.x, c.y, 'red', { n: 26, speed: 56, size: 2.4, life: 0.7 }); quake(1.1, 340); });
@@ -412,8 +428,9 @@
         say('lunge');
         anim($('.monster-wrap'), [{ transform: 'none' }, { transform: `translate(${-dx * 0.25}px,${-3 * u}px) scale(.94) rotate(${dx > 0 ? -5 : 5}deg)`, offset: 0.24, easing: IN }, { transform: `translate(${dx}px,${dy}px) scale(1.3) rotate(${dx > 0 ? 6 : -6}deg)`, offset: 0.46 }, { transform: `translate(${-dx * 0.35}px,${-4 * u}px) scale(.92) rotate(${dx > 0 ? -8 : 8}deg)`, offset: 0.68, easing: OUT }, { transform: 'none' }], 760);
         await wait(340);
+        if (e.broken) { await broken(S, enemy, me, cards); return; }
         const p = { x: (stageBox().left + stageBox().width / 2) * 0.6 + me.x * 0.4, y: y - 5 * u * k };
-        say('block'); quake(1.3 + (enemy.tier === 'boss' ? 1 : 0), 380);
+        say('block'); quake(1.3 + (ruler(enemy) ? 1 : 0), 380);
         FX.burst(p.x, p.y, 'steel', { n: 60, speed: 100, size: 0.55, life: 0.6, type: 'streak' }); FX.burst(p.x, p.y, 'gold', { n: 26, speed: 60, size: 2, life: 0.5 });
         FX.ring(p.x, p.y, 'steel', 44 * k, { flat: 0.6 }); FX.ring(p.x, p.y, 'gold', 30 * k, { flat: 0.6, t: -0.06 });
         pop('defense', p, null, 'defense', 620);
@@ -427,7 +444,12 @@
       },
       async pass() { say('step'); await wait(260); },
       async crisis(e, S) {
-        S.fresh(true); say('crisis'); quake(1.6, 700); const s = stageBox(); FX.veil(s, '#7a0a05', 0.6, 1.4, 0.15);
+        S.fresh(true); const s = stageBox();
+        if (e.reason === 'counter') { // 쓰러지는 모습은 broken 에서 이미 보였다. 조용해지고 심장 소리만
+          const p = center(seat(e.player)); say('fallen'); FX.veil(s, '#050204', 0.75, 2.2, 0.3); FX.burst(p.x, p.y, 'dust', { n: 20, speed: 24, size: 4, life: 1, type: 'smoke' });
+          anim($$('.party span')[e.player], [{ rotate: '0deg' }, { rotate: '80deg' }], 420);
+          await wait(500);
+        } else { say('crisis'); quake(1.6, 700); FX.veil(s, '#7a0a05', 0.6, 1.4, 0.15); }
         anim($('.banner'), [{ transform: 'scale(1.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], 380);
         await wait(700);
       },
@@ -467,7 +489,35 @@
         await wait(1900);
       },
 
-      // 직업의 능력과 "들켰다!"
+      // 쉼터: 도착하면 모닥불이 살아나고, 떠날 때 고른 것을 받는다
+      async shelter(e, S) {
+        S.fresh();
+        const b = foeBox(); const c = center(b); const k = scale(); const s = stageBox();
+        say('shelter'); FX.veil(s, '#020406', 0.9, 1.5, 0.05);
+        anim($('.monster-wrap'), [{ opacity: 0, filter: 'brightness(0)' }, { opacity: 1, filter: 'brightness(.25)', offset: 0.45 }, { opacity: 1, filter: 'none' }], 1300);
+        at(520, () => { FX.burst(c.x, b.top + b.height * 0.62, 'fire', { n: 60, speed: 44, size: 3, life: 1.1, up: 24, drag: 2 }); FX.ring(c.x, b.bottom, 'gold', 60 * k, { flat: 0.25, life: 0.9 }); FX.rays(c.x, b.top + b.height * 0.6, 'gold', 60 * k, 1.6); });
+        title('쉼터', '잠깐 쉬어 가기', 'camping', 1500);
+        await wait(1350);
+      },
+      async rest(e, S) {
+        const deck = pile(0); const fire = pile(2); const from = center(foeBox());
+        const tokens = Object.keys(e.picks).filter((i) => e.picks[i] === 'token').map(Number);
+        if (tokens.length) { // 저마다 불씨를 모닥불 토큰으로
+          tokens.forEach((i, n) => { const p = center(seat(i)); pop('revive', { x: p.x, y: p.y - 9 * FX.unit() }, fire, 'revive', 700 + n * 60); });
+          at(600, () => { say('ready'); FX.burst(fire.x, fire.y, 'fire', { n: 40, speed: 34, size: 2, life: 0.9, up: 14 }); FX.ring(fire.x, fire.y, 'gold', 16); });
+          await wait(760);
+        }
+        if (e.gifts.length) {
+          say('star', { vol: 0.8 });
+          e.gifts.forEach((g, n) => { const to = center(seat(g.player)); const node = cardNode(g.card, cardW() * 0.8); once(node, [{ transform: pose(from, 0.1, -120), opacity: 0 }, { transform: pose({ x: (from.x + to.x) / 2, y: from.y - 4 * FX.unit() }, 1, 0), opacity: 1, offset: 0.4 }, { transform: pose({ x: (from.x + to.x) / 2, y: from.y - 4 * FX.unit() }, 1, 0), opacity: 1, offset: 0.62 }, { transform: pose(to, 0.25, 40), opacity: 0.7 }], { duration: 900, delay: n * 90, easing: 'ease-in-out' }); at(880 + n * 90, () => { FX.twinkle(to.x, to.y, 'star', 14, 6); say('deal'); }); });
+          await wait(900 + e.gifts.length * 90);
+        }
+        if (e.draws.length) await SCENE.draw(e, S);
+        else FX.burst(deck.x, deck.y, 'gold', { n: 8, speed: 16, size: 1, life: 0.4 });
+        await wait(160);
+      },
+
+      // 직업의 능력
       async hex(e, S) {
         const p = center(seat(e.player)); const b = foeBox(); const c = center(b); const k = scale(); const old = foeOf(S.before).suit;
         say('hex'); FX.burst(p.x, p.y, 'dark', { n: 20, speed: 30, size: 2, life: 0.6 });
@@ -486,14 +536,6 @@
         await wait(500); FX.burst(to.x, to.y, 'gold', { n: 22, speed: 34, size: 1.4, life: 0.6 }); FX.ring(to.x, to.y, 'gold', 16);
         await wait(150);
       },
-      async caught(e, S) {
-        const p = center(($('.facts .atk') || el).getBoundingClientRect()); say('caught'); stamp('들켰다!', 'caught', 1200);
-        at(450, () => { quake(1.8, 400); FX.veil(stageBox(), '#7f1d1a', 0.4, 0.5, 0.1); });
-        await wait(620); S.fresh();
-        FX.burst(p.x, p.y, 'red', { n: 30, speed: 44, size: 1.8, life: 0.7 }); anim($('.facts .atk'), [{ transform: 'scale(1.9)' }, { transform: 'none' }], 400);
-        voice(foeOf(S.after), { vol: 0.7 });
-        await wait(350);
-      },
       async team(e) {
         say('team'); const s = stageBox(); FX.veil(s, '#04070c', 0.5, 1.4, 0.2); stamp(`${icon('team')}합체 공격!`, 'join', 1300);
         $$('.plates li').map((n) => center(n.getBoundingClientRect())).forEach((p, i) => at(i * 90, () => { FX.ring(p.x, p.y, 'gold', 15); FX.burst(p.x, p.y, 'gold', { n: 12, speed: 30, size: 1.2, life: 0.5 }); }));
@@ -510,7 +552,6 @@
     function tidy(run) { run.anims.forEach((a) => { try { a.cancel(); } catch { /* 이미 끝남 */ } }); run.anims = []; }
 
     async function run(job) {
-      root.SE_ART.preload();
       const me = begin();
       const limit = setTimeout(() => skip(), 15000); // 화면이 가려져 느려져도 게임이 멈추지 않게
       let drawn = 0;
@@ -539,7 +580,7 @@
       job.done();
     }
     async function intro(state) {
-      root.SE_ART.preload();
+      root.SE_ART.preload(state.enemies);
       const me = begin(); say('start');
       const wrap = $('.monster-wrap');
       try { anim(wrap, [{ opacity: 0 }, { opacity: 0 }], { duration: 700 }); await wait(700); await enter(foeOf(state)); const c = center(seat(state.turn)); FX.ring(c.x, c.y, 'gold', 17); FX.burst(c.x, c.y, 'gold', { n: 20, speed: 34, size: 1.3, life: 0.6 }); say('turn'); } catch (err) { if (!me.dead) root.console.error(err); }
@@ -556,10 +597,10 @@
 
     /** 평소에 떠다니는 입자와 위기의 심장 소리. 전장을 그릴 때마다 부른다 */
     function settle(state, paused) {
-      const enemy = foeOf(state); const quiet = paused || state.phase === 'over' || !enemy;
+      const enemy = foeOf(state); const quiet = paused || state.phase === 'over'; const resting = state.phase === 'rest';
       root.SE_SOUND.beat(!quiet && state.phase === 'crisis');
       if (quiet) { FX.ambient(null); return; }
-      const img = $('.monster'); const set = () => { if (img.isConnected) FX.ambient({ suit: enemy.suit, boss: enemy.tier === 'boss', box: foeBox(), rate: enemy.tier === 'boss' ? 16 : enemy.tier === 'general' ? 11 : 7 }); };
+      const img = $('.monster'); const set = () => { if (img.isConnected) FX.ambient({ suit: resting ? 'fire' : enemy.suit, boss: !resting && ruler(enemy), box: foeBox(), rate: resting ? 22 : ruler(enemy) ? 16 : strongOne(enemy) ? 11 : 7 }); };
       if (img.complete) set(); else img.addEventListener('load', set, { once: true });
     }
 

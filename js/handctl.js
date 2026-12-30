@@ -1,6 +1,6 @@
 /* 별빛 원정대 - 손패 조작: 카드 고르기, 능력, 버튼 → 행동(action)
  * 한 기기 모드(local.js)와 각자의 기기(player.js)가 함께 씁니다.
- *   const ctl = SE_HANDCTL.create(el, { onAction, onOffer, onJoin, onChange, onTab, online })
+ *   const ctl = SE_HANDCTL.create(el, { onAction, onOffer, onJoin, onRest, onChange, onTab, online })
  *   ctl.set({ state, viewer, all, offers, needHelp, count, short, paused, waiting, fresh })  새 상태를 받아 다시 그림
  */
 (function (root) {
@@ -106,6 +106,7 @@
       const d = b.dataset;
       if (d.card) pickCard(d.card);
       else if (d.tab !== undefined) opt.onTab(Number(d.tab));
+      else if (d.rest) { if (!v.state.show) opt.onRest(v.state.rest.picks[v.viewer] === d.rest ? null : d.rest, v.viewer); }
       else if (d.next !== undefined) act({ type: 'chooseNext', player: Number(d.next) });
       else if (d.taunt !== undefined) act({ type: 'taunt', player: Number(d.taunt) });
       else if (d.give !== undefined) act({ type: 'give', card: picked[0], player: Number(d.give) });

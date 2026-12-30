@@ -10,7 +10,7 @@ USE = {
     # 스킬, 동료
     'wild': 'polar-star', 'ally': 'shaking-hands',
     # 합체 공격, 장난꾸러기
-    'team': 'sword-clash', 'witch': 'witch-face', 'clown': 'jester-hat', 'golem': 'rock-golem', 'thief': 'goblin-head', 'talk': 'talk',
+    'team': 'sword-clash', 'witch': 'witch-face', 'clown': 'jester-hat', 'thief': 'goblin-head', 'talk': 'talk',
     # 상태
     'heart': 'hearts', 'damage': 'crossed-swords', 'attack': 'claw-slashes', 'defense': 'checked-shield', 'deck': 'stack', 'discard': 'card-burn', 'revive': 'campfire',
     # 직업

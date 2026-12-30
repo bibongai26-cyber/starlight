@@ -1,5 +1,5 @@
 /* 밸런스 자동 시험
- * 실행: node tests/simulate.js [판 수]
+ * 실행: node tests/simulate.js [판 수]   길이(적의 수)마다, 인원마다 그만큼씩
  * 자동 플레이어는 한 수 앞만 계산합니다. 승률의 절대값보다 설정을 바꿨을 때의 변화와
  * 차례 수(플레이 시간)를 보는 용도입니다.
  */
@@ -63,7 +63,7 @@ function bestDefense(s) {
     for (const h of options) combos = combos.flatMap((l) => (l.some((q) => q.player === h.player) ? [l] : [l, [...l, h]]));
     combos.filter((l) => l.length > 1).forEach(tryWith);
   }
-  return best.a;
+  return best ? best.a : { type: 'defend', cards: [] }; // 모두 도와도 못 막으면 그대로 쓰러진다
 }
 function bestNext(s) {
   let who = 0; let most = -1;
@@ -135,7 +135,19 @@ function teamPicks(s, rnd, slip) {
   return [exact, kill, best].filter(Boolean).map((x) => x.l);
 }
 
+// 쉼터: 손패가 많이 빈 사람은 채우고, 나머지는 둘씩 부활 토큰, 남으면 스킬 카드
+function bestRest(s) {
+  const player = s.players.findIndex((_, i) => !s.rest.picks[i]);
+  const { handLimit } = s.rules;
+  const empty = (p) => handLimit - p.hand.length;
+  const others = s.players.map((p, i) => i).filter((i) => empty(s.players[i]) < 3);
+  const pairs = s.reviveTokens < 2 ? others.length - (others.length % 2) : 0;
+  const at = others.indexOf(player);
+  return { type: 'rest', player, pick: at < 0 ? 'hand' : at < Math.min(2, pairs) ? 'token' : 'wild' };
+}
+
 function choose(s, rnd, slip) {
+  if (s.phase === 'rest') return bestRest(s);
   if (s.phase === 'crisis') return { type: 'revive' };
   if (s.phase === 'scout') return { type: 'arrange', order: E.scouted(s).sort((a, b) => worth(b) - worth(a)).map((c) => c.id) };
   if (s.phase === 'defend') return bestDefense(s);
@@ -169,22 +181,19 @@ function choose(s, rnd, slip) {
   return ranked[Math.floor(rnd() * k)].a;
 }
 
-function playOne(config, players, seed, slip, jobs) {
+function playOne(config, players, seed, slip, length) {
   const rnd = mulberry(seed * 7919 + 13);
-  let s = E.createGame(config, { players, seed, jobs });
-  let turn = -1;
+  let s = E.createGame(config, { players, seed, length });
   while (s.phase !== 'over') {
-    // 말 규칙은 네 차례에 한 번쯤 들킨다고 본다
-    if (s.stats.turns !== turn) { turn = s.stats.turns; if (E.canCatch(s) && s.phase === 'play' && rnd() < 0.25) s = E.apply(s, { type: 'caught' }).state; }
     const a = choose(s, rnd, slip);
     if (a.type === 'strike') s = strike(s, a.picks); else s = E.apply(s, a).state;
   }
   return s;
 }
-function run(config, players, games, slip, jobs, from = 0) {
+function run(config, players, games, slip, length, from = 0) {
   const r = { win: 0, turns: 0, dmg: 0, rec: 0, winTurns: 0, reach: {}, byJob: {} };
   for (let g = from; g < from + games; g++) {
-    const s = playOne(config, players, g + 1, slip, jobs);
+    const s = playOne(config, players, g + 1, slip, length);
     const won = s.result === 'win';
     for (const p of s.players) if (p.job) { const j = r.byJob[p.job] || (r.byJob[p.job] = [0, 0]); j[1]++; if (won) j[0]++; }
     if (won) { r.win++; r.winTurns += s.stats.turns; } else { const t = E.enemyOf(s).tierName; r.reach[t] = (r.reach[t] || 0) + 1; }
@@ -192,10 +201,11 @@ function run(config, players, games, slip, jobs, from = 0) {
   }
   const min = (t) => ((t * config.secondsPerTurn) / 60).toFixed(1);
   return {
-    '인원': players, '승률': `${((100 * r.win) / games).toFixed(0)}%`,
+    '적': length || '5~10', '인원': players, '승률': `${((100 * r.win) / games).toFixed(0)}%`,
     '이긴 판 차례': r.win ? (r.winTurns / r.win).toFixed(1) : '-', '이긴 판 시간(분)': r.win ? min(r.winTurns / r.win) : '-',
     '차례당 피해': (r.dmg / r.turns).toFixed(1), '포섭': (r.rec / games).toFixed(1),
-    '진 곳': config.tiers.map((t) => `${t.name} ${Math.round((100 * (r.reach[t.name] || 0)) / games)}%`).join(' '),
+    '진 곳': Object.values(config.tiers).map((t) => `${t.name} ${Math.round((100 * (r.reach[t.name] || 0)) / games)}`).join(' '),
+    raw: { win: r.win / games, reach: r.reach, minutes: (r.winTurns / Math.max(1, r.win) * config.secondsPerTurn) / 60 },
     jobs: Object.keys(config.jobs).filter((j) => r.byJob[j]).map((j) => `${config.jobs[j].name} ${Math.round((100 * r.byJob[j][0]) / r.byJob[j][1])}`).join(' '),
   };
 }
@@ -204,9 +214,9 @@ module.exports = { run };
 if (require.main === module) {
   const games = Number(process.argv[2]) || 300;
   for (const [label, slip] of [['가끔 실수 (밸런스 기준)', 0.35], ['꼼꼼하게', 0]]) {
-    console.log(`\n[${label}] ${games}판`);
-    const rows = Object.keys(CONFIG.players).map((n) => run(CONFIG, Number(n), games, slip));
-    console.table(rows.map(({ jobs, ...rest }) => rest));
-    console.log('직업별 승률'); rows.forEach((r) => console.log(` ${r['인원']}명: ${r.jobs}`));
+    console.log(`\n[${label}] ${games}판씩`);
+    const rows = Object.keys(CONFIG.players).flatMap((n) => Object.keys(CONFIG.paths).map((len) => run(CONFIG, Number(n), games, slip, Number(len))));
+    console.table(rows.map(({ jobs, raw, ...rest }) => rest));
+    if (slip) { console.log('직업별 승률 (길이는 무작위)'); for (const n of Object.keys(CONFIG.players)) console.log(` ${n}명: ${run(CONFIG, Number(n), games * 4, slip).jobs}`); }
   }
 }
