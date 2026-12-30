@@ -14,7 +14,7 @@ USE = {
     # 직업
     'knight': 'visored-helm', 'guardian': 'swords-emblem', 'cleric': 'holy-grail', 'rogue': 'hood', 'archer': 'high-shot', 'hunter': 'wolf-trap', 'smith': 'anvil',
     'bard': 'lyre', 'mage': 'pointy-hat', 'shaman': 'totem-mask', 'commander': 'rally-the-troops', 'scout': 'spyglass', 'alchemist': 'standing-potion', 'gambler': 'rolling-dices',
-    # 원정 길 끝의 마왕 표시 (적 그림은 tools/build-foes.py)
+    # 원정 길 끝의 마왕 표시 (적 그림은 tools/foes/foes.py)
     'boss': 'crowned-skull',
     # 원정대
     'party-1': 'swordman', 'party-2': 'bowman', 'party-3': 'pikeman', 'party-4': 'swordwoman', 'party-5': 'robe',

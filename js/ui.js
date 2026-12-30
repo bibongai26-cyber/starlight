@@ -1,0 +1,145 @@
+/* 별빛 원정대 - 화면 공통 도구: 글자 처리, 저장, 창(규칙·직업·기록·결과), 기록 문장 */
+(function (root) {
+  const CONFIG = root.SE_CONFIG;
+  const { icon } = root.SE_ART;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // 받침에 맞는 조사: josa('불','은','는') → '불은'
+  function josa(word, withFinal, without) {
+    const code = word.charCodeAt(word.length - 1) - 0xac00;
+    const final = code >= 0 && code <= 11171 ? code % 28 !== 0 : /[0136780lmnr]$/i.test(word);
+    return word + (final ? withFinal : without);
+  }
+
+  const store = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장 불가 환경 */ } },
+    del(key) { try { localStorage.removeItem(key); } catch { /* 저장 불가 환경 */ } },
+  };
+
+  // 무슨 일이 있었는지 한 줄로 (손패 내용은 말하지 않음)
+  function cardName(c) {
+    if (c.kind === 'skill') return CONFIG.skills[c.skill].name;
+    if (c.kind === 'enemy') return `${c.name} ${c.value}`;
+    const fx = c.effect ? CONFIG.effects[c.effect].name : '';
+    return c.suit ? `${CONFIG.suits[c.suit].name} ${c.value}${fx ? `(${fx})` : ''}` : fx;
+  }
+  const helpText = (state, list) => list.map((h) => ` ${esc(state.players[h.player].name)}의 <b>${cardName(h.card)}</b> 지원!`).join('');
+  function describe(state, e) {
+    const name = (i) => esc(state.players[i].name);
+    const who = e.player === undefined ? '' : esc(josa(state.players[e.player].name, '이', '가'));
+    switch (e.type) {
+      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b>${e.suit ? ` (${CONFIG.suits[e.suit].name} 속성으로)` : ''} 카드를 냈다.${helpText(state, e.assists)}`;
+      case 'pass': return `${who} 패스했다.`;
+      case 'give': return `${who} ${name(e.to)}에게 카드 1장을 줬다.`;
+      case 'arrange': return `${who} 다음 카드를 미리 봤다.`;
+      case 'hex': return `${who} 적의 속성을 바꿨다: <b>${CONFIG.suits[e.suit].name}</b>.`;
+      case 'brew': return `${who} 카드 1장을 바꿨다.`;
+      case 'gamble': return `${who} 손패를 모두 바꿨다.`;
+      case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로.` : '';
+      case 'draw': return e.draws.length ? `카드 ${e.draws.length}장을 뽑았다.` : '';
+      case 'shield': return `적 공격력 ${e.attack}.`;
+      case 'stun': return '적의 반격이 약해졌다.';
+      case 'damage': return `피해 <b>${e.amount}</b>.`;
+      case 'recruited': return `<b>${esc(e.enemy)}</b> 포섭!`;
+      case 'defeated': return `<b>${esc(e.enemy)}</b> 처치!`;
+      case 'enemy': return `다음 적은 <b>${esc(e.enemy)}</b>.`;
+      case 'noCounter': return '적은 반격하지 못했다.';
+      case 'counter': return `적의 반격 ${e.attack}!`;
+      case 'defend': return `${who} ${e.cards.length ? `${e.cards.length}장으로` : '카드 없이'} 막았다.${helpText(state, e.assists)}`;
+      case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
+      case 'over': return e.result === 'win' ? '원정 성공!' : '원정 실패.';
+      default: return '';
+    }
+  }
+
+  /** 엔진 결과를 기록 한 줄로 */
+  function logLine(state, action, events) {
+    const lines = events.map((e) => describe(state, e)).filter(Boolean);
+    if (action.type === 'chooseNext') lines.unshift(`다음 차례는 <b>${esc(state.players[action.player].name)}</b>!`);
+    return { lines };
+  }
+  /** 전장에 보여 줄 "방금 낸 카드". 낸 것이 없으면 이전 값을 그대로 */
+  function lastPlayOf(events, prev) {
+    const find = (type) => events.find((e) => e.type === type);
+    const play = find('play');
+    if (play) return { cards: play.cards, suit: play.suit, assists: play.assists, heal: (find('heal') || {}).count, draw: ((find('draw') || {}).draws || []).length };
+    return find('pass') ? { pass: true } : prev;
+  }
+  const openingLine = (state) => ({ lines: [`${esc(josa(state.players[state.turn].name, '이', '가'))} 먼저 시작한다.`] });
+
+  // ---------- 창 ----------
+  function openDialog(html) {
+    const d = $('dialog');
+    d.innerHTML = html;
+    if (!d.open) d.showModal();
+    d.scrollTop = 0;
+  }
+  const closeDialog = () => { if ($('dialog').open) $('dialog').close(); };
+  const closeButton = (text) => `<button type="button" class="main" data-do="close">${text || '닫기'}</button>`;
+
+  const jobRow = (p) => `<li>${icon(p.job)}<div><b>${esc(p.name)}</b> ${CONFIG.jobs[p.job].name}<p>${CONFIG.jobs[p.job].text}</p></div></li>`;
+  function showJobs(players, starting) {
+    openDialog(`<h2>${starting ? '우리 원정대' : '직업'}</h2><ul class="jobs">${players.map(jobRow).join('')}</ul>${closeButton(starting ? '출발!' : '닫기')}`);
+  }
+  function showLog(log) {
+    openDialog(`<h2>기록</h2><ol class="log">${log.map((l) => `<li>${l.lines.join(' ')}</li>`).reverse().join('')}</ol>${closeButton()}`);
+  }
+  function resultHtml(state, elapsed) {
+    return `<h2>${state.result === 'win' ? '원정 성공' : '원정 실패'}</h2>
+      <dl class="result">
+        <div><dt>시간</dt><dd>${Math.floor(elapsed / 60)}분</dd></div>
+        <div><dt>차례</dt><dd>${state.stats.turns}</dd></div>
+        <div><dt>포섭</dt><dd>${state.stats.recruited}</dd></div>
+      </dl>`;
+  }
+
+  // 상성 바퀴: 화살표 방향이 이기는 쪽
+  function wheel() {
+    const ids = Object.keys(CONFIG.suits);
+    const order = [ids[0]];
+    while (order.length < ids.length) order.push(CONFIG.suits[order[order.length - 1]].beats);
+    const at = (i, r) => { const a = (i / order.length) * 2 * Math.PI - Math.PI / 2; return [130 + r * Math.cos(a), 118 + r * Math.sin(a)]; };
+    const arrows = order.map((_, i) => { const [x1, y1] = at(i + 0.27, 82); const [x2, y2] = at(i + 0.73, 82); return `<path d="M${x1} ${y1}A82 82 0 0 1 ${x2} ${y2}" marker-end="url(#arrow)"/>`; }).join('');
+    const nodes = order.map((s, i) => { const [x, y] = at(i, 82); return `<g class="node suit-${s}" transform="translate(${x - 21} ${y - 21})"><circle cx="21" cy="21" r="21"/><g transform="translate(9 9) scale(.047)">${root.SE_ICONS[s]}</g></g>`; }).join('');
+    return `<svg class="wheel" viewBox="0 0 260 236" role="img" aria-label="${order.map((s) => CONFIG.suits[s].name).join(' 이김 ')} 이김 ${CONFIG.suits[order[0]].name}">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5a4a33" stroke="none"/></marker></defs>
+      <g fill="none" stroke="#5a4a33" stroke-width="3">${arrows}</g>${nodes}
+      <text x="130" y="114">▲ ×${CONFIG.affinity.strong}</text><text x="130" y="138">▼ ×${CONFIG.affinity.weak}</text></svg>`;
+  }
+
+  function showRules() {
+    const row = (name, title, text, cls) => `<li><span class="badge ${cls || ''}">${icon(name)}</span><div><b>${title}</b><p>${text}</p></div></li>`;
+    openDialog(`<h2>규칙</h2>
+      <ul class="guide">
+        ${row('damage', '카드 내기', '1장, 또는 같은 숫자를 종류와 속성에 상관없이 한꺼번에')}
+        ${row('defense', '막기', '적 공격력만큼 손패를 버린다. 못 막으면 진다')}
+        ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 된다')}
+        ${row('revive', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번(솔로는 ${CONFIG.players[1].revive}번). 못 막을 때 손패를 새로 뽑는다`)}
+      </ul>
+      <h3>상성</h3>${wheel()}
+      <h3>카드</h3>
+      <ul class="guide">
+        ${row('fire', '일반', '속성과 숫자만 있는 카드', 'paper')}
+        ${row('heal', '특수', '속성과 숫자에 추가 효과가 하나 더', 'suit-fire')}
+        ${row('ally', '동료', '다른 사람이 낼 때나 막을 때, 한 사람이 한 차례에 1장. 숫자 1~3, 또는 피해 없는 효과', 'ally')}
+        ${row('wild', `스킬: ${CONFIG.skills.wild.name}`, CONFIG.skills.wild.text, 'skill')}
+      </ul>
+      <h3>추가 효과</h3>
+      <ul class="guide">${Object.entries(CONFIG.effects).map(([id, e]) => row(id, e.name, e.text)).join('')}</ul>
+      <p class="fine">크기는 함께 낸 카드의 합계. 막을 때는 막은 카드의 합계.</p>
+      ${closeButton()}
+      <p class="fine">아이콘: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0)</p>`);
+  }
+
+  // 게임 중에 화면이 꺼지지 않게 (지원하는 기기만)
+  let lock = null;
+  async function keepAwake() {
+    try { if (navigator.wakeLock && document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); } catch { /* 지원 안 함 */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (lock) keepAwake(); });
+
+  root.SE_ESC = esc;
+  root.SE_UI = { $, esc, josa, store, logLine, lastPlayOf, openingLine, openDialog, closeDialog, closeButton, showJobs, showLog, showRules, resultHtml, keepAwake };
+})(globalThis);

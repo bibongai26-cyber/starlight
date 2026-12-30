@@ -1,5 +1,6 @@
-/* 별빛 원정대 - 큰 화면(전장): 적, 원정 길, 더미, 방금 낸 카드
- * 손패 내용은 절대 그리지 않습니다. (3단계에서 모두가 보는 화면) */
+/* 별빛 원정대 - 전장 그리기: 적, 원정 길, 더미, 방금 낸 카드
+ * 모두가 보는 화면이라 손패 내용은 절대 그리지 않습니다.
+ * view.big 이면 큰 화면 전용(사람 이름표와 안내 문구가 붙음) */
 (function (root) {
   const E = root.SE_ENGINE;
   const { icon, foe, foeFlies, party } = root.SE_ART;
@@ -38,6 +39,29 @@
       + chip('heal', last.heal) + chip('draw', last.draw);
   }
 
+  // 큰 화면: 원정대 이름표. 보태는 동료 카드는 이름표 위에 뜬다
+  function plates(view) {
+    const { state, offers, online } = view;
+    return `<ul class="plates">${state.players.map((p, i) => {
+      const offer = offers.find((o) => o.player === i);
+      return `<li class="${i === state.turn && state.phase !== 'over' ? 'now' : ''} ${online[i] ? '' : 'off'}">
+        ${offer ? `<span class="offer">${mini(offer.card)}</span>` : ''}${icon(p.job)}<b>${root.SE_ESC(p.name)}</b><small>${online[i] ? `${icon('deck')}${p.hand.length}` : '연결 끊김'}</small></li>`;
+    }).join('')}</ul>`;
+  }
+  // 큰 화면: 지금 무엇을 기다리는지
+  function banner(view) {
+    const { state, needHelp } = view;
+    const name = root.SE_ESC(state.players[state.turn].name);
+    const text = {
+      play: state.players.length > 1 ? `${name}의 차례` : '',
+      defend: needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : '반격이 온다!',
+      chooseNext: '다음은 누구?', scout: `${name} 정찰 중`,
+      crisis: '<span class="bad">막을 수 없다!</span>',
+      over: state.result === 'win' ? '원정 성공' : '원정 실패',
+    }[state.phase];
+    return `<p class="banner" aria-live="polite">${text}</p>`;
+  }
+
   function render(el, view) {
     const { state, config, plan, last } = view;
     const enemy = E.enemyOf(state);
@@ -52,6 +76,7 @@
     const weak = E.suitsOf(state).find((s) => E.affinity(state, s, enemy.suit) === 'weak');
 
     el.dataset.suit = enemy.suit;
+    el.classList.toggle('big', !!view.big);
     el.innerHTML = `
       <header class="bar">
         <button type="button" data-do="menu" aria-label="메뉴">${icon('menu')}</button>
@@ -59,6 +84,7 @@
         <button type="button" data-do="undo" aria-label="되돌리기" ${view.canUndo ? '' : 'disabled'}>${icon('undo')}</button>
       </header>
       <div class="scene">
+        ${view.big ? banner(view) : ''}
         <div class="piles">
           <span role="img" aria-label="뽑기 더미 ${state.deck.length}장">${icon('deck')}${state.deck.length}</span>
           <span role="img" aria-label="버린 더미 ${state.discard.length}장">${icon('discard')}${state.discard.length}</span>
@@ -69,6 +95,7 @@
         <div class="ledge"></div>
       </div>
       <div class="ground">
+        ${view.big && state.players.length > 1 ? plates(view) : ''}
         <div class="foe">
           <h2><span class="crest suit-${enemy.suit}" role="img" aria-label="${name} 속성">${icon(enemy.suit)}</span>${enemy.name}</h2>
           <div class="hp" role="img" aria-label="체력 ${hp}${planned ? `, 내면 ${after}` : ''}">

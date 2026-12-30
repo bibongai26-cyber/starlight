@@ -1,0 +1,114 @@
+/* 별빛 원정대 - 한 기기 모드: 전장과 손패를 한 화면에서. 인터넷 없이 혼자 시험하거나 연습할 때 */
+(function (root) {
+  const CONFIG = root.SE_CONFIG;
+  const E = root.SE_ENGINE;
+  const U = root.SE_UI;
+  const { $, esc, store } = U;
+  const SAVE_KEY = 'starlight/local/v4';
+  const PREF_KEY = 'starlight/setup';
+
+  let state = null;
+  let history = [];   // 되돌리기용
+  let log = [];
+  let elapsed = 0;    // 실제 플레이 시간(초). 한 번에 5분 넘게 쉰 시간은 빼고 센다
+  let last = 0;
+  let viewer = 0;
+  let fresh = [];
+  let lastPlay = null;
+  let ctl = null;
+
+  const saved = () => { const s = store.get(SAVE_KEY); return s && s.state && s.state.schema === E.SCHEMA && s.state.phase !== 'over' ? s : null; };
+  const save = () => store.set(SAVE_KEY, { state, log, elapsed, lastPlay });
+
+  function setup() {
+    const pref = store.get(PREF_KEY) || {};
+    const count = CONFIG.players[pref.count] ? pref.count : CONFIG.defaultPlayers;
+    const names = pref.names || [];
+    root.SE_MAIN.screen(`
+      <form class="setup-form" data-form="local">
+        <h1>별빛 원정대</h1>
+        ${root.SE_MAIN.countField(count)}
+        <fieldset class="names" aria-label="이름">
+          ${[0, 1, 2, 3, 4].map((i) => `<input name="name${i}" maxlength="6" autocomplete="off" aria-label="${i + 1}번 이름" placeholder="이름 ${i + 1}" value="${esc(names[i] || '')}" ${i < count ? '' : 'hidden'}>`).join('')}
+        </fieldset>
+        <button type="submit" class="main">시작</button>
+        ${saved() ? '<button type="button" class="side" data-do="local-resume">이어하기</button>' : ''}
+        <button type="button" class="link" data-do="home">처음으로</button>
+      </form>`);
+  }
+
+  function submit(form) {
+    const count = Number(form.elements.count.value);
+    const names = [0, 1, 2, 3, 4].map((i) => form.elements[`name${i}`].value.trim());
+    store.set(PREF_KEY, { count, names });
+    start(count, names);
+  }
+
+  function open() {
+    root.SE_MAIN.game('both');
+    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: drawStage });
+    ctl.reset();
+    last = Date.now();
+  }
+
+  function start(count, names) {
+    state = E.createGame(CONFIG, { players: count, names: Array.from({ length: count }, (_, i) => names[i] || (count === 1 ? '나' : `${i + 1}번`)) });
+    history = []; log = [U.openingLine(state)]; elapsed = 0; lastPlay = null; fresh = []; viewer = state.turn;
+    open(); save(); draw(); U.showJobs(state.players, true);
+  }
+  function resume() {
+    const s = saved();
+    if (!s) return;
+    ({ state, log, elapsed, lastPlay } = s);
+    history = []; fresh = []; viewer = state.turn;
+    open(); draw();
+  }
+
+  function act(action) {
+    let result;
+    try { result = E.apply(state, action); } catch { return; } // 누를 수 없는 행동은 버튼이 막고 있음
+    const now = Date.now();
+    history.push({ state, log, elapsed, lastPlay });
+    if (history.length > 200) history.shift();
+    if (now - last < 300000) elapsed += (now - last) / 1000;
+    last = now;
+    const { events } = result;
+    state = result.state;
+    log = [...log, U.logLine(state, action, events)];
+    lastPlay = U.lastPlayOf(events, lastPlay);
+    viewer = state.turn;
+    fresh = events.some((e) => e.type === 'revive') ? state.players[viewer].hand.map((c) => c.id) : events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
+    ctl.reset();
+    save(); draw();
+    const dmg = events.find((e) => e.type === 'damage');
+    if (dmg) root.SE_STAGE.hit($('stage'), dmg.amount);
+    if (state.phase === 'over') U.openDialog(`${U.resultHtml(state, elapsed)}<button type="button" class="main" data-do="again">새 게임</button><button type="button" class="side" data-do="undo">되돌리기</button>`);
+  }
+
+  function undo() {
+    const prev = history.pop();
+    if (!prev) return;
+    ({ state, log, elapsed, lastPlay } = prev);
+    last = Date.now(); viewer = state.turn; fresh = [];
+    U.closeDialog(); ctl.reset(); save(); draw();
+  }
+
+  const draw = () => ctl.set({ state, viewer, fresh }); // 손패를 그리면 onChange 로 전장도 그려진다
+  const drawStage = (plan) => root.SE_STAGE.render($('stage'), { state, config: CONFIG, plan, last: lastPlay, canUndo: history.length > 0 });
+
+  root.SE_LOCAL = {
+    setup, submit, resume,
+    command: {
+      undo,
+      again: () => { U.closeDialog(); start(state.players.length, state.players.map((p) => p.name)); },
+      menu: () => U.openDialog(`<h2>메뉴</h2>
+        <button type="button" class="side" data-do="rules">규칙</button>
+        <button type="button" class="side" data-do="jobs">직업</button>
+        <button type="button" class="side" data-do="log">기록</button>
+        <button type="button" class="side" data-do="home">처음으로</button>${U.closeButton()}`),
+      jobs: () => U.showJobs(state.players),
+      log: () => U.showLog(log),
+    },
+    isOver: () => state && state.phase === 'over',
+  };
+})(globalThis);

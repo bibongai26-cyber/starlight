@@ -1,6 +1,6 @@
 /* 별빛 원정대 - 그림 조각
  * 아이콘 원본은 icons.js (game-icons.net, CC BY 3.0),
- * 적 그림은 img/foes (The Battle for Wesnoth, CC BY-SA 4.0) 에 있습니다. */
+ * 적 그림은 img/foes 에 있고, 이 프로젝트에서 직접 그렸습니다 (tools/foes/foes.py). */
 (function (root) {
   const ICONS = root.SE_ICONS;
   // 버튼에만 쓰는 단순한 선 그림
@@ -14,10 +14,10 @@
     return `<svg class="icon" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true">${ICONS[name]}</svg>`;
   }
 
-  // 적의 전신 그림. 한 파일 버전에서는 SE_FOES 에 그림이 들어 있다
-  const FLYING = ['minion-wind', 'minion-electric', 'general-fire', 'general-wind'];
+  // 적의 전신 그림. FLYING 은 땅에서 떠 있는 적
+  const FLYING = ['minion-wind'];
   const foeName = (tier, art) => (tier === 'boss' ? 'boss' : `${tier}-${art}`);
-  const foeSrc = (name) => (root.SE_FOES && root.SE_FOES[name]) || `img/foes/${name}.webp`;
+  const foeSrc = (name) => `img/foes/${name}.webp`;
   const foeFlies = (tier, art) => FLYING.includes(foeName(tier, art));
   const loaded = new Map(); // 다시 그릴 때 깜빡이지 않게 같은 그림을 재사용
   function foe(tier, art) {
@@ -35,7 +35,8 @@
   // 능선에 선 원정대. 사람 수만큼 서고, 지금 차례인 사람이 밝다
   function party(count, turn) {
     let out = '';
-    for (let i = 0; i < count; i++) out += `<span class="${i === turn ? 'now' : ''}">${icon(`party-${i + 1}`)}</span>`;
+    const left = Math.ceil(count / 2); // 적을 가리지 않게 왼쪽과 오른쪽에 나눠 선다
+    for (let i = 0; i < count; i++) out += `${i === left ? '<i></i>' : ''}<span class="${i === turn ? 'now' : ''}${i >= left ? ' right' : ''}">${icon(`party-${i + 1}`)}</span>`;
     return `<div class="party" aria-hidden="true">${out}</div>`;
   }
 

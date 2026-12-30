@@ -36,10 +36,10 @@ const foe = (g) => E.enemyOf(g);
 test('준비: 카드 수, 손패, 적 구성', () => {
   const total = (o) => Object.values(o).reduce((a, b) => a + b, 0);
   const { normal, special, ally: help } = CONFIG.deck;
-  for (const n of [3, 4, 5]) {
+  for (const n of [1, 3, 4, 5]) {
     const g = E.createGame(CONFIG, { players: n, seed: 7 });
     const all = [...g.deck, ...g.players.flatMap((p) => p.hand)];
-    assert.equal(all.length, (normal.length + special.values.length) * 5 + total(help.normal) + total(help.effects) + total(CONFIG.players[n].skills));
+    assert.equal(all.length, (normal.length + special.values.length) * 5 + (n > 1 ? total(help.normal) + total(help.effects) : 0) + total(CONFIG.players[n].skills));
     for (const e of Object.keys(CONFIG.effects)) assert.equal(all.filter((x) => x.kind === 'special' && x.effect === e).length, special.effects[e]);
     assert.ok(all.filter((x) => x.kind === 'normal').every((x) => !x.effect));
     assert.ok(all.filter((x) => x.kind === 'ally').every((x) => (x.effect ? x.value === 0 && !x.suit : x.value >= 1 && x.value <= 3 && x.suit)));
@@ -369,13 +369,35 @@ test('능력 충전 단위를 졸개/장군/마왕으로 바꿀 수 있음', () 
   g.enemyIndex = 3; assert.equal(E.canUseAbility(g), true);
 });
 
+test('포섭한 적은 일반 카드로 취급 (대장장이 보너스)', () => {
+  const enemy = { id: 'enemy-x', kind: 'enemy', suit: 'earth', value: 10 };
+  assert.equal(E.preview(setup({ hands: [[enemy]], suit: 'fire', jobs: JOB('smith') }), ['enemy-x']).damage, 12);
+});
+
+test('솔로: 동료 카드와 동료용 직업이 없고, 별빛 뒤 바로 이어서, 연속 패스 불가', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    const g = E.createGame(CONFIG, { players: 1, seed });
+    assert.ok(![...g.deck, ...g.players[0].hand].some((x) => x.kind === 'ally'));
+    assert.ok(!CONFIG.jobs[g.players[0].job].team);
+    assert.equal(g.players[0].hand.length, CONFIG.players[1].hand);
+  }
+  let g = E.createGame(CONFIG, { players: 1, seed: 1, jobs: false });
+  g.players[0].hand = [wild(), c('fire', 10), c('water', 10), c('wind', 2)];
+  g = play(g, wild());
+  assert.equal(g.phase, 'play'); assert.equal(g.turn, 0);
+  g = E.apply(g, { type: 'pass' }).state;
+  assert.equal(g.phase, 'defend');
+  g = E.apply(g, { type: 'defend', cards: ['n-fire-10'] }).state;
+  assert.equal(E.canPass(g), false); assert.throws(() => E.apply(g, { type: 'pass' }));
+});
+
 test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘지 않고, 반드시 끝남', () => {
   let seed = 12345;
   const r = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   const any = (list) => list[Math.floor(r() * list.length)];
   let helped = 0;
   for (let i = 0; i < 3000; i++) {
-    const n = 3 + (i % 3);
+    const n = [1, 3, 4, 5][i % 4];
     let g = E.createGame(CONFIG, { players: n, seed: i });
     const base = g.deck.length + g.players.reduce((a, p) => a + p.hand.length, 0);
     let steps = 0;
