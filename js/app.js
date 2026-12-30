@@ -3,7 +3,7 @@
 (function (root) {
   const CONFIG = root.SE_CONFIG;
   const E = root.SE_ENGINE;
-  const SAVE_KEY = 'starlight/v2';
+  const SAVE_KEY = 'starlight/v3';
   const PREF_KEY = 'starlight/setup';
   const { icon } = root.SE_ART;
   const $ = (id) => document.getElementById(id);
@@ -31,10 +31,11 @@
   let viewer = 0;
   let picked = [];
   let fresh = [];
-  let mode = null;    // null | 'mage' 속성 고르는 중 | 'give' 줄 사람 고르는 중
-  let suit = null;    // 마법사가 고른 속성
+  let mode = null;     // 능력을 쓰는 중: null | 'mage' | 'shaman' | 'give'
+  let suit = null;     // 마법사가 고른 속성
+  let helpers = [];    // 보탤 동료 카드 [{ player, card }]
   let lastPlay = null; // 전장에 보여 줄 방금 낸 카드
-  const resetPick = () => { picked = []; fresh = []; mode = null; suit = null; };
+  const resetPick = () => { picked = []; fresh = []; mode = null; suit = null; helpers = []; };
 
   // ---------- 시작 화면 ----------
   function showSetup() {
@@ -44,7 +45,7 @@
     const count = CONFIG.players[pref.count] ? pref.count : CONFIG.defaultPlayers;
     const names = pref.names || [];
     const saved = store.get(SAVE_KEY);
-    const resumable = saved && saved.state && saved.state.schema === 2 && saved.state.phase !== 'over';
+    const resumable = saved && saved.state && saved.state.schema === E.SCHEMA && saved.state.phase !== 'over';
     $('setup').innerHTML = `
       <form class="setup-form">
         <h1>별빛 원정대</h1>
@@ -71,7 +72,7 @@
     begin(E.createGame(CONFIG, {
       players: count, seed, names: Array.from({ length: count }, (_, i) => names[i] || `${i + 1}번`),
     }));
-    log = [{ lines: [`${esc(josa(state.players[state.turn].name, '이', '가'))} 먼저 시작해요.`] }];
+    log = [{ lines: [`${esc(josa(state.players[state.turn].name, '이', '가'))} 먼저 시작한다.`] }];
     save(); render(); showJobs(true);
   }
 
@@ -101,7 +102,7 @@
     resetPick();
     viewer = state.turn;
     const find = (type) => result.events.find((e) => e.type === type);
-    if (find('play')) lastPlay = { cards: find('play').cards, suit: find('play').suit, heal: (find('heal') || {}).count, draw: ((find('draw') || {}).draws || []).length };
+    if (find('play')) lastPlay = { cards: find('play').cards, suit: find('play').suit, assists: find('play').assists, heal: (find('heal') || {}).count, draw: ((find('draw') || {}).draws || []).length };
     if (find('pass')) lastPlay = { pass: true };
     fresh = result.events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
     if (result.events.some((e) => e.type === 'revive')) fresh = state.players[state.turn].hand.map((c) => c.id);
@@ -122,30 +123,35 @@
 
   // 무슨 일이 있었는지 한 줄로 (손패 내용은 말하지 않음)
   function cardName(c) {
-    if (c.kind === 'wild') return '만능';
-    const suit = CONFIG.suits[c.suit].name;
-    return c.kind === 'ally' ? `${suit} 동료` : c.kind === 'enemy' ? `${c.name}(${c.value})` : `${suit} ${c.value}`;
+    if (c.kind === 'skill') return CONFIG.skills[c.skill].name;
+    const s = CONFIG.suits[c.suit];
+    return c.kind === 'ally' ? `${s.name} 동료` : c.kind === 'enemy' ? `${c.name}(${c.value})` : c.kind === 'special' ? `${s.effect} ${c.value}` : `${s.name} ${c.value}`;
   }
   function describe(e) {
-    const who = e.player === undefined || !state ? '' : esc(josa(state.players[e.player].name, '이', '가'));
+    const name = (i) => esc(state.players[i].name);
+    const who = e.player === undefined ? '' : esc(josa(state.players[e.player].name, '이', '가'));
     switch (e.type) {
-      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b> 카드를 ${e.suit ? `${CONFIG.suits[e.suit].name} 속성으로 바꿔 ` : ''}냈어요.`;
-      case 'give': return `${who} ${esc(state.players[e.to].name)}에게 카드 1장을 줬어요.`;
-      case 'arrange': return `${who} 다음 카드를 미리 봤어요.`;
-      case 'pass': return `${who} 패스했어요.`;
-      case 'blocked': return `${CONFIG.suits[e.suit].name} 효과는 안 통했어요.`;
-      case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로 돌아왔어요.` : '회복할 버린 카드가 없었어요.';
-      case 'draw': return e.draws.length ? `모두 합쳐 ${e.draws.length}장을 뽑았어요.` : '뽑은 카드가 없어요.';
-      case 'shield': return `적 공격력이 ${josa(String(e.attack), '이', '가')} 됐어요.`;
-      case 'damage': return `피해 <b>${e.amount}</b>${e.doubled ? ' (2배)' : ''}!`;
-      case 'recruited': return `딱 맞췄어요! <b>${e.enemy}</b> 포섭!`;
-      case 'defeated': return `<b>${e.enemy}</b> 처치!`;
-      case 'enemy': return `다음 적은 <b>${e.enemy}</b>.`;
-      case 'immunityOff': return `적의 면역이 풀렸어요.${e.restored ? ` 막혔던 땅 효과 ${e.restored}도 적용돼요.` : ''}`;
-      case 'noCounter': return '적이 힘이 빠져 반격하지 못했어요.';
+      case 'play': return `${who} <b>${e.cards.map(cardName).join(' + ')}</b>${e.suit ? ` (${CONFIG.suits[e.suit].name} 속성으로)` : ''} 카드를 냈다.${e.assists.map((h) => ` ${name(h.player)}의 <b>${cardName(h.card)}</b> 지원!`).join('')}`;
+      case 'pass': return `${who} 패스했다.`;
+      case 'give': return `${who} ${name(e.to)}에게 카드 1장을 줬다.`;
+      case 'arrange': return `${who} 다음 카드를 미리 봤다.`;
+      case 'hex': return `${who} 적의 속성을 바꿨다: <b>${CONFIG.suits[e.suit].name}</b>.`;
+      case 'brew': return `${who} 카드 1장을 바꿨다.`;
+      case 'gamble': return `${who} 손패를 모두 바꿨다.`;
+      case 'blocked': return `${josa(CONFIG.suits[e.suit].effect, '은', '는')} 안 통했다.`;
+      case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로.` : '';
+      case 'draw': return e.draws.length ? `카드 ${e.draws.length}장을 뽑았다.` : '';
+      case 'shield': return `적 공격력 ${e.attack}.`;
+      case 'stun': return '적이 감전됐다.';
+      case 'damage': return `피해 <b>${e.amount}</b>.`;
+      case 'recruited': return `<b>${esc(e.enemy)}</b> 포섭!`;
+      case 'defeated': return `<b>${esc(e.enemy)}</b> 처치!`;
+      case 'enemy': return `다음 적은 <b>${esc(e.enemy)}</b>.`;
+      case 'immunityOff': return `적의 면역이 풀렸다.${e.restored ? ` 막혔던 방벽 ${e.restored}도 적용.` : ''}`;
+      case 'noCounter': return '적은 반격하지 못했다.';
       case 'counter': return `적의 반격 ${e.attack}!`;
-      case 'defend': return `${who} ${e.cards.length}장으로 막았어요.`;
-      case 'revive': return `부활! ${who} 새로 ${e.count}장을 뽑았어요.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
+      case 'defend': return e.cards.length ? `${who} ${e.cards.length}장으로 막았다.` : `${who} 카드 없이 막았다.`;
+      case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
       case 'over': return e.result === 'win' ? '원정 성공!' : '원정 실패.';
       default: return '';
     }
@@ -153,17 +159,17 @@
 
   // ---------- 그리기 ----------
   function render() {
-    const plan = state.phase === 'play' && picked.length ? E.preview(state, picked, suit) : null;
+    const plan = state.phase === 'play' && picked.length ? E.preview(state, picked, { suit, assists: helpers }) : null;
     const view = {
-      state, config: CONFIG, viewer, picked, fresh, plan, mode, suit,
+      state, config: CONFIG, viewer, picked, fresh, plan, mode, suit, helpers,
       canUndo: history.length > 0, last: lastPlay,
     };
     const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
     root.SE_STAGE.render($('stage'), view);
     root.SE_HAND.render($('hand'), view);
     // 다시 그린 뒤에도 키보드 위치 유지
-    const key = ['card', 'tab', 'do', 'next', 'suit'].find((k) => focus[k] !== undefined);
-    if (key) { const el = $('game').querySelector(`[data-${key}="${focus[key]}"]`); if (el) el.focus({ preventScroll: true }); }
+    const key = ['card', 'tab', 'do', 'next', 'suit', 'assist'].find((k) => focus[k] !== undefined);
+    if (key) { const el = $('game').querySelector(`button[data-${key}="${focus[key]}"]`); if (el) el.focus({ preventScroll: true }); }
   }
 
   function openDialog(html) {
@@ -176,7 +182,7 @@
   function showResult() {
     const win = state.result === 'win';
     openDialog(`
-      <h2>${win ? '원정 성공!' : '원정 실패'}</h2>
+      <h2>${win ? '원정 성공' : '원정 실패'}</h2>
       <dl class="result">
         <div><dt>시간</dt><dd>${Math.floor(elapsed / 60)}분</dd></div>
         <div><dt>차례</dt><dd>${state.stats.turns}</dd></div>
@@ -206,23 +212,43 @@
       <button type="button" class="main" data-do="close">닫기</button>`);
   }
 
+  // 상성 바퀴: 화살표 방향이 이기는 쪽
+  function wheel() {
+    const ids = Object.keys(CONFIG.suits);
+    const order = [ids[0]];
+    while (order.length < ids.length) order.push(CONFIG.suits[order[order.length - 1]].beats);
+    const at = (i, r) => { const a = (i / order.length) * 2 * Math.PI - Math.PI / 2; return [130 + r * Math.cos(a), 118 + r * Math.sin(a)]; };
+    const arrows = order.map((_, i) => { const [x1, y1] = at(i + 0.27, 82); const [x2, y2] = at(i + 0.73, 82); return `<path d="M${x1} ${y1}A82 82 0 0 1 ${x2} ${y2}" marker-end="url(#arrow)"/>`; }).join('');
+    const nodes = order.map((s, i) => { const [x, y] = at(i, 82); return `<g class="node suit-${s}" transform="translate(${x - 21} ${y - 21})"><circle cx="21" cy="21" r="21"/><g transform="translate(9 9) scale(.047)">${root.SE_ICONS[s]}</g></g>`; }).join('');
+    return `<svg class="wheel" viewBox="0 0 260 236" role="img" aria-label="${order.map((s) => CONFIG.suits[s].name).join(' 이김 ')} 이김 ${CONFIG.suits[order[0]].name}">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5a4a33" stroke="none"/></marker></defs>
+      <g fill="none" stroke="#5a4a33" stroke-width="3">${arrows}</g>${nodes}
+      <text x="130" y="114">▲ ×${CONFIG.affinity.strong}</text><text x="130" y="138">▼ ×${CONFIG.affinity.weak}</text></svg>`;
+  }
+
   function showRules() {
     const row = (name, title, text, cls) => `<li><span class="badge ${cls || ''}">${icon(name)}</span><div><b>${title}</b><p>${text}</p></div></li>`;
-    const s = CONFIG.suits;
     openDialog(`<h2>규칙</h2>
       <ul class="guide">
-        ${row('sword', '카드 내기', `1장, 같은 숫자 여러 장(합 ${CONFIG.sameNumberLimit}까지), 또는 +${CONFIG.allyValue} 카드와 1장`)}
-        ${row('shield', '막기', '적 공격력만큼 손패를 버려요. 못 막으면 져요')}
-        ${row('fire', s.fire.name, `피해 ${CONFIG.fireMultiplier}배`, 'suit-fire')}
-        ${row('water', s.water.name, '버린 카드를 뽑기 더미로', 'suit-water')}
-        ${row('wind', s.wind.name, '돌아가며 카드 뽑기', 'suit-wind')}
-        ${row('earth', s.earth.name, '적 공격력 낮추기', 'suit-earth')}
-        ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 돼요')}
-        ${row('star', '만능 카드', '면역을 풀고, 반격 없이 다음 차례를 정해요')}
-        ${row('heal', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번. 못 막을 때 손패를 새로 가득 뽑아요`)}
-        ${row('claw', '면역', '적은 자기 속성의 효과를 안 받아요. 숫자 피해는 받아요')}
+        ${row('damage', '카드 내기', '1장, 또는 같은 숫자를 종류와 속성에 상관없이 한꺼번에')}
+        ${row('defense', '막기', '적 공격력만큼 손패를 버린다. 못 막으면 진다')}
+        ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 된다')}
+        ${row('revive', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번. 못 막을 때 손패를 새로 뽑는다`)}
       </ul>
-      <button type="button" class="main" data-do="close">닫기</button>`);
+      <h3>상성</h3>${wheel()}
+      <h3>카드</h3>
+      <ul class="guide">
+        ${row('fire', '일반', '속성과 숫자만 있는 카드', 'paper')}
+        ${row('ally', '동료', `다른 사람 차례에만, 한 사람이 1장씩. 값 ${CONFIG.deck.ally[0]}에 추가 효과`, 'ally')}
+        ${row('wild', `스킬: ${CONFIG.skills.wild.name}`, CONFIG.skills.wild.text, 'skill')}
+      </ul>
+      <h3>특수 카드의 추가 효과</h3>
+      <ul class="guide">
+        ${Object.entries(CONFIG.suits).map(([id, s]) => row(`fx-${id}`, `${s.name}: ${s.effect}`, s.text, `suit-${id}`)).join('')}
+      </ul>
+      <p class="fine">효과의 크기는 함께 낸 카드의 합계. 적과 같은 속성의 추가 효과는 안 통한다.</p>
+      <button type="button" class="main" data-do="close">닫기</button>
+      <p class="fine">그림: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0)</p>`);
   }
 
   // ---------- 입력 ----------
@@ -235,7 +261,7 @@
     home: () => { $('dialog').close(); showSetup(); }, // 진행 중인 판은 저장되어 있어 이어하기로 돌아올 수 있음
     close: () => $('dialog').close(),
     follow: () => { viewer = state.turn; render(); },
-    play: () => act(suit ? { type: 'play', cards: picked, suit } : { type: 'play', cards: picked }),
+    play: () => act({ type: 'play', cards: picked, ...(suit ? { suit } : {}), ...(helpers.length ? { assists: helpers } : {}) }),
     pass: () => act({ type: 'pass' }),
     defend: () => act({ type: 'defend', cards: picked }),
     revive: () => act({ type: 'revive' }),
@@ -243,7 +269,9 @@
     ability: () => {
       const { job } = state.players[state.turn];
       if (job === 'scout') { act({ type: 'scout' }); return; }
-      const open = job === 'mage' ? 'mage' : 'give';
+      if (job === 'gambler') { act({ type: 'gamble' }); return; }
+      if (job === 'alchemist') { act({ type: 'brew', card: picked[0] }); return; }
+      const open = { mage: 'mage', shaman: 'shaman', commander: 'give' }[job];
       mode = mode ? null : open; // 다시 누르면 취소
       suit = null;
       render();
@@ -252,17 +280,29 @@
     resume: () => { const s = store.get(SAVE_KEY); begin(s.state); log = s.log || []; elapsed = s.elapsed || 0; lastPlay = s.lastPlay || null; render(); },
   };
 
+  const cardOf = (id) => [...state.players[state.turn].hand, ...E.scouted(state)].find((c) => c.id === id);
+
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b) return;
     const d = b.dataset;
     if (d.card) {
-      picked = picked.includes(d.card) ? picked.filter((id) => id !== d.card) : [...picked, d.card];
+      const alone = state.phase === 'play' && [d.card, ...picked].some((id) => !E.usable(cardOf(id))); // 동료 카드는 능력용으로 한 장만 고름
+      if (picked.includes(d.card)) picked = picked.filter((id) => id !== d.card);
+      else picked = alone ? [d.card] : [...picked, d.card];
+      if (!picked.length || cardOf(picked[0]).kind === 'skill') helpers = [];
       fresh = []; mode = null; suit = null;
       render();
     } else if (d.tab !== undefined) { viewer = Number(d.tab); resetPick(); render(); }
     else if (d.next !== undefined) act({ type: 'chooseNext', player: Number(d.next) });
     else if (d.give !== undefined) act({ type: 'give', card: picked[0], player: Number(d.give) });
+    else if (d.assist) {
+      const player = Number(d.player);
+      const on = helpers.some((h) => h.card === d.assist);
+      helpers = helpers.filter((h) => h.player !== player); // 한 사람이 한 장씩
+      if (!on) helpers.push({ player, card: d.assist });
+      render();
+    } else if (d.suit && mode === 'shaman') act({ type: 'hex', suit: d.suit });
     else if (d.suit) { suit = suit === d.suit ? null : d.suit; render(); }
     else if (d.do) COMMAND[d.do]();
   });
