@@ -20,7 +20,7 @@
   /** 사용자가 Firebase 설정을 고쳐야 하는 문제 */
   function setupError(message) { const e = new Error(message); e.code = 'setup'; return e; }
   // 주소가 틀리면 SDK 가 끝없이 기다리므로 시간을 정해 둔다
-  const limit = (work) => Promise.race([work, new Promise((_, no) => { setTimeout(() => no(setupError('데이터베이스가 대답하지 않아요. 인터넷 연결과 databaseURL 을 확인해 주세요.')), 15000); })]);
+  const limit = (work) => Promise.race([work, new Promise((_, no) => { setTimeout(() => no(setupError('데이터베이스가 대답하지 않아요. 인터넷 연결과 databaseURL을 확인해 주세요.')), 15000); })]);
 
   let ready = null; // 한 번만 연결
   function connect() {
