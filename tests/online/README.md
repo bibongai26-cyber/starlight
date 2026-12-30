@@ -4,7 +4,7 @@
 ```
 cd tests/online && npm install
 node server.js &             # PeerJS 연결 서버(9000) + 게임 화면, http://localhost:8123/starlight/
-python3 layout.py            # 기기 크기와 카드 수(1~7장)마다 카드와 버튼이 겹치지 않는지
+python3 layout.py            # 기기 크기와 카드 수(1~9장), 쉼터 화면마다 카드와 버튼이 겹치지 않는지
 python3 play.py 4            # 3, 4, 5명. 새로고침, 나갔다 돌아오기, 기기 교체, 남의 손패가 안 가는지도 확인
 python3 play.py test4        # 테스트 플레이 (test3, test4, test5)
 python3 show.py              # 연출과 효과음. 연출 도중 새로고침·되돌리기·건너뛰기·나가기, 승리 장면
