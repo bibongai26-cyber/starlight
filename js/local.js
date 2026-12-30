@@ -20,6 +20,8 @@
   let offers = [];    // 보태겠다고 내놓은 동료 카드 [{ player, card }]
   let short = false;  // 방금 막기가 모자랐음
   let ctl = null;
+  let show = null;    // 연출 (show.js)
+  let showing = null; // 연출 중: 손패에 보여 줄 행동하기 전의 state
   const count3 = U.countdown(() => draw(), () => act({ type: 'strike' })); // 합체 공격: 하나, 둘, 셋!
 
   const saved = () => { const s = store.get(SAVE_KEY); return s && s.state && s.state.schema === E.SCHEMA && s.state.phase !== 'over' ? s : null; };
@@ -50,17 +52,22 @@
   }
 
   function open() {
+    root.SE_SOUND.full();
     root.SE_MAIN.game('both');
-    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onOffer: offer, onJoin: (card, player) => act({ type: 'join', player, card }), onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: drawStage });
+    if (!show) show = root.SE_SHOW.create($('stage'));
+    endShow();
+    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onOffer: offer, onJoin: (card, player) => act({ type: 'join', player, card }), onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: (plan) => { if (!showing) drawStage(plan); } });
     ctl.reset();
     offers = [];
     last = Date.now();
   }
 
+  const endShow = () => { if (show) show.stop(); showing = null; };
+
   function start(count, names) {
     state = E.createGame(CONFIG, { players: count, names: Array.from({ length: count }, (_, i) => names[i] || `${i + 1}번`) });
     history = []; log = [U.openingLine(state)]; elapsed = 0; lastPlay = null; fresh = []; viewer = state.turn;
-    open(); save(); draw(); U.showJobs(state.players, true);
+    open(); save(); draw(); show.intro(state); U.showJobs(state.players, true);
   }
   function resume() {
     const s = saved();
@@ -73,13 +80,16 @@
   function offer(id, player) {
     const mine = id && E.assistOptions(state).find((h) => h.player === player && h.card.id === id);
     offers = [...offers.filter((o) => o.player !== player), ...(mine ? [mine] : [])];
+    if (mine) root.SE_SOUND.play('offer');
     short = false;
     draw();
   }
 
   function act(action) {
+    if (showing) return;
     U.addAssists(state, action, offers);
-    if (action.type === 'defend' && !U.canBlock(state, action)) { short = true; draw(); return; }
+    if (action.type === 'defend' && !U.canBlock(state, action)) { short = true; root.SE_SOUND.play('nope'); draw(); return; }
+    const before = state; const from = viewer;
     let result;
     try { result = E.apply(state, action); } catch { return; } // 누를 수 없는 행동은 버튼이 막고 있음
     const now = Date.now();
@@ -94,17 +104,25 @@
     lastPlay = U.lastPlayOf(events, lastPlay);
     if (action.type === 'join') { if (action.card) viewer = U.nextPicker(state, viewer); } else if (action.type !== 'caught') viewer = state.turn; // 합체 공격은 아직 안 고른 사람 차례로
     fresh = events.some((e) => e.type === 'revive') ? state.players[viewer].hand.map((c) => c.id) : events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
-    ctl.reset();
     short = false;
-    save(); draw();
-    const dmg = events.find((e) => e.type === 'damage');
-    if (dmg) root.SE_STAGE.hit($('stage'), dmg.amount);
-    if (state.phase === 'over') U.openDialog(`${U.resultHtml(state, elapsed)}<button type="button" class="main" data-do="again">새 게임</button><button type="button" class="side" data-do="undo">되돌리기</button>`);
+    save();
+    if (action.type === 'join' && action.card) root.SE_SOUND.play('ready');
+    if (!events.length || action.type === 'team') { ctl.reset(); draw(); if (events.length) show.run({ before, after: state, events, redraw: () => drawStage(null), done: () => {} }); return; }
+    // 전장에서 장면을 보여 주는 동안 손패는 기다린다
+    const [nextViewer, nextFresh] = [viewer, fresh]; const gone = S.goneCards(events);
+    showing = { ...before, show: true, players: before.players.map((p) => ({ ...p, hand: p.hand.filter((c) => !gone.includes(c.id)) })) };
+    viewer = from; fresh = []; offers = [];
+    draw();
+    show.run({ before, after: state, events, redraw: () => drawStage(null), done: () => { showing = null; viewer = nextViewer; fresh = nextFresh; ctl.reset(); draw(); showResult(); } });
+  }
+  function showResult() {
+    if (state.phase === 'over') U.openDialog(`${U.resultHtml(state, elapsed)}<button type="button" class="main" data-do="again">새 게임</button><button type="button" class="side" data-do="undo">되돌리기</button>`, state.result);
   }
 
   function undo() {
     const prev = history.pop();
     if (!prev) return;
+    endShow();
     ({ state, log, elapsed, lastPlay } = prev);
     last = Date.now(); viewer = state.turn; fresh = []; offers = [];
     U.closeDialog(); ctl.reset(); save(); draw();
@@ -114,11 +132,14 @@
     const ok = E.assistOptions(state);
     offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
     count3.watch(E.teamReady(state));
-    ctl.set({ state, viewer, fresh, short, offers: offers.map((o, i) => ({ ...S.hideOffers(offers)[i], id: o.card.id })), needHelp: S.needHelp(state), count: count3.word() });
+    ctl.set({ state: showing || state, viewer, fresh, short, offers: offers.map((o, i) => ({ ...S.hideOffers(offers)[i], id: o.card.id })), needHelp: S.needHelp(showing || state), count: count3.word() });
   } // 손패를 그리면 onChange 로 전장도 그려진다
-  const drawStage = (plan) => root.SE_STAGE.render($('stage'), { state, config: CONFIG, plan, last: lastPlay, canUndo: history.length > 0, count: count3.word() });
+  const drawStage = (plan) => {
+    root.SE_STAGE.render($('stage'), { state, config: CONFIG, plan, last: lastPlay, canUndo: history.length > 0, count: count3.word() });
+    show.settle(state);
+  };
 
-  const goHome = () => { count3.stop(); root.SE_MAIN.home(); };
+  const goHome = () => { count3.stop(); endShow(); root.SE_MAIN.home(); };
   const askLeave = () => U.ask('게임에서 나갈까요?', '하던 판은 저장되어 있어서 이어서 할 수 있어요.', 'leave-now', '나가기');
 
   root.SE_LOCAL = {
@@ -133,6 +154,7 @@
         <button type="button" class="side" data-do="rules">규칙</button>
         <button type="button" class="side" data-do="jobs">직업</button>
         <button type="button" class="side" data-do="log">기록</button>
+        ${root.SE_SOUND.slider()}
         <button type="button" class="side" data-do="home">처음으로</button>${U.closeButton()}`),
       jobs: () => U.showJobs(state.players),
       log: () => U.showLog(log),

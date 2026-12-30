@@ -20,30 +20,38 @@
   let rev = 0;          // 보낼 때마다 1씩 커지는 번호. 손패 기기가 옛 화면을 보고 누른 행동을 걸러낸다
   let paused = false;   // 누군가 나가서 멈춘 상태
   let short = false;    // 방금 막기가 모자랐음
+  let showing = null;   // 연출 중: { before 행동하기 전의 state, gone 손을 떠난 카드 id }. 끝나면 새 상황을 모두에게 보낸다
+  let show = null;      // 연출 (show.js)
+  let caughtLater = false; // 연출 중에 "들켰다!"를 누름
+  let seated = 0;       // 대기실에 앉은 사람 수 (소리를 내려고)
   let g = null;         // 진행 중인 판 { id, state, history, log, elapsed, last, lastPlay }
 
   const saved = () => { const s = store.get(SAVE_KEY); return s && Date.now() - s.time < 12 * 3600e3 && (!s.g || s.g.state.schema === E.SCHEMA) ? s : null; };
   const save = () => store.set(SAVE_KEY, { time: Date.now(), room, token: net.token, test, count, seats, names, kicked, rev, g: g && { ...g, history: g.history.slice(-20) } });
 
+  const sfx = (name, opt) => root.SE_SOUND.play(name, opt);
+
   // ---------- 방 열기 ----------
   async function create(n, asTest) {
+    root.SE_SOUND.full();
     root.SE_MAIN.busy('방을 만드는 중');
     net = await root.SE_NET.openRoom(null, { members: onMembers, action: onAction });
     room = net.room; test = !!asTest;
-    count = n; seats = Array(n).fill(null); names = seats.map(nameOf); members = {}; kicked = []; offers = []; rev = 0; g = null;
+    count = n; seats = Array(n).fill(null); names = seats.map(nameOf); members = {}; kicked = []; offers = []; rev = 0; g = null; seated = 0; endShow();
     U.keepAwake(); save(); refresh();
   }
 
   async function resume() {
     const s = saved();
     if (!s) return;
+    root.SE_SOUND.full();
     root.SE_MAIN.busy('원정을 잇는 중');
     net = await root.SE_NET.openRoom(s, { members: onMembers, action: onAction });
     if (net.room !== s.room) root.SE_MAIN.notice(`방 번호가 ${net.room}번으로 바뀌었어요.`);
     ({ test, count, seats, names, kicked, rev, g } = s);
     room = net.room;
     if (g) g.last = Date.now();
-    members = {}; offers = [];
+    members = {}; offers = []; endShow();
     U.keepAwake(); save(); refresh();
   }
 
@@ -64,6 +72,9 @@
       seats = seats.map((uid) => (uid && members[uid] ? uid : null));
       for (const uid of waiting) { const i = seats.indexOf(null); if (i >= 0) seats[i] = uid; }
       names = seats.map(nameOf);
+      const n = new Set(seats.filter(Boolean)).size;
+      if (n !== seated) sfx(n > seated ? 'join' : 'gone');
+      seated = n;
     } else {
       // 진행 중: 끊긴 사람의 자리를 다른 기기가 이어받을 수 있다
       for (const [uid, m] of Object.entries(members)) {
@@ -80,12 +91,14 @@
     const state = E.createGame(CONFIG, { players: count, names });
     g = { id: Math.random().toString(36).slice(2, 10), state, history: [], log: [U.openingLine(state)], elapsed: 0, last: Date.now(), lastPlay: null };
     offers = []; short = false; paused = false;
+    endShow();
     U.closeDialog(); save(); refresh();
+    show.intro(state);
   }
 
   function onAction(uid, a) {
     const seat = seats[a.seat] === uid ? a.seat : -1;
-    if (!g || seat < 0) return;
+    if (!g || seat < 0 || showing) return; // 연출 중에는 받지 않는다
     if (a.type === 'again') { if (g.state.phase === 'over') startGame(); return; }
     if (away().length) { refresh(); return; } // 멈춘 동안에는 아무것도 할 수 없다
     if (a.type === 'offer') { offer(seat, a.card); return; }
@@ -96,7 +109,7 @@
     const { rev: _, seat: __, ...action } = a;
     U.addAssists(g.state, action, offers);
     // 동료 카드의 숫자는 비밀이라, 모자란지는 막아 봐야 안다
-    if (action.type === 'defend' && !U.canBlock(g.state, action)) { short = true; refresh(); return; }
+    if (action.type === 'defend' && !U.canBlock(g.state, action)) { short = true; sfx('nope'); refresh(); return; }
     act(action);
   }
 
@@ -104,11 +117,14 @@
     const rest = offers.filter((o) => o.player !== seat);
     const mine = id && E.assistOptions(g.state).find((h) => h.player === seat && h.card.id === id);
     offers = mine ? [...rest, mine] : rest;
+    if (mine) sfx('offer');
     short = false;
     refresh();
   }
 
   function act(action) {
+    if (showing) { caughtLater = caughtLater || action.type === 'caught'; return; }
+    const before = g.state;
     let result;
     try { result = E.apply(g.state, action); } catch { refresh(); return; }
     const now = Date.now();
@@ -121,15 +137,27 @@
     short = false;
     if (result.events.some((e) => e.type !== 'team')) g.log = [...g.log, U.logLine(g.state, action, result.events)];
     g.lastPlay = U.lastPlayOf(result.events, g.lastPlay);
-    save(); refresh();
-    const dmg = result.events.find((e) => e.type === 'damage');
-    if (dmg) root.SE_STAGE.hit($('stage'), dmg.amount);
-    if (g.state.phase === 'over') setTimeout(showResult, 900);
+    save();
+    if (action.type === 'join' && action.card) sfx('ready');
+    if (!result.events.length || action.type === 'team') { refresh(); if (show && action.type === 'team') show.run({ before, after: g.state, events: result.events, redraw: draw, done: () => {} }); return; }
+    // 큰 화면에서 장면을 보여 주는 동안 손패 기기는 기다리고, 끝나면 새 상황을 받는다
+    showing = { before, gone: S.goneCards(result.events) };
+    refresh();
+    show.run({ before, after: g.state, events: result.events, redraw: draw, done: () => {
+      showing = null; refresh(); showResult();
+      if (caughtLater) { caughtLater = false; if (E.canCatch(g.state)) act({ type: 'caught' }); }
+    } });
+  }
+  /** 연출을 그 자리에서 끝낸다 (누가 나갔거나, 되돌리거나, 새로 시작할 때) */
+  function endShow() {
+    if (!show) show = root.SE_SHOW.create($('stage'));
+    show.stop(); showing = null; caughtLater = false;
   }
 
   function undo() {
     const prev = g && g.history.pop();
     if (!prev) return;
+    endShow();
     Object.assign(g, prev, { last: Date.now() });
     offers = []; short = false;
     U.closeDialog(); save(); refresh();
@@ -141,9 +169,11 @@
     const gone = away();
     if (g && gone.length > 0 !== paused) { // 멈춘 시간은 플레이 시간에서 뺀다
       paused = !paused;
-      const now = Date.now();
-      if (paused && now - g.last < 300000) g.elapsed += (now - g.last) / 1000;
-      g.last = now;
+      sfx(paused ? 'gone' : 'join');
+      if (paused) endShow();
+      const time = Date.now();
+      if (paused && time - g.last < 300000) g.elapsed += (time - g.last) / 1000;
+      g.last = time;
     }
     count3.watch(!!g && !paused && E.teamReady(g.state));
     if (g) {
@@ -151,16 +181,17 @@
       const ok = E.assistOptions(g.state);
       offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
     }
+    const now = showing ? showing.before : g && g.state; // 연출이 끝나기 전에는 결과를 미리 알리지 않는다
     const pub = g
-      ? S.publicView(g.state, { rev, test, game: g.id, count: count3.word(), offers, short, paused: waitingFor(gone), open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
+      ? S.publicView(now, { rev, test, game: g.id, count: count3.word(), show: !!showing, offers: showing ? [] : offers, short, paused: waitingFor(gone), open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
       : { rev, lobby: true, test, count, names, open: seats.map((_, i) => i).filter((i) => !seats[i]) };
     const hands = {};
     for (const uid of Object.keys(members)) {
       const mine = seats.map((_, i) => i).filter((i) => seats[i] === uid);
-      hands[uid] = !mine.length ? null : g ? S.privateView(g.state, mine, offers) : { seats: mine };
+      hands[uid] = !mine.length ? null : g ? S.privateView(now, mine, showing ? [] : offers, showing && showing.gone) : { seats: mine };
     }
     net.publish(pub, hands);
-    draw();
+    if (!showing) draw();
   }
   // 멈췄을 때 기다리는 사람 이름
   const waitingFor = (gone) => (test && gone.length ? ['손패 기기'] : gone.map((i) => names[i]));
@@ -188,6 +219,7 @@
         pause: paused ? pauseHtml() : '',
         offers: S.hideOffers(offers), online: seats.map((_, i) => isOnline(i)), needHelp: S.needHelp(g.state),
       });
+      show.settle(g.state, paused);
       return;
     }
     const full = seats.every(Boolean);
@@ -206,11 +238,11 @@
 
   function showResult() {
     if (!g || g.state.phase !== 'over') return;
-    U.openDialog(`${U.resultHtml(g.state, g.elapsed)}<button type="button" class="main" data-do="again">새 게임</button><button type="button" class="side" data-do="undo">되돌리기</button>`);
+    U.openDialog(`${U.resultHtml(g.state, g.elapsed)}<button type="button" class="main" data-do="again">새 게임</button><button type="button" class="side" data-do="undo">되돌리기</button>`, g.state.result);
   }
 
   function close() {
-    count3.stop();
+    count3.stop(); endShow();
     store.del(SAVE_KEY);
     net.close();
     net = null; g = null; room = null;
@@ -234,6 +266,7 @@
         <button type="button" class="side" data-do="rules">규칙</button>
         <button type="button" class="side" data-do="jobs">직업</button>
         <button type="button" class="side" data-do="log">기록</button>
+        ${root.SE_SOUND.slider()}
         <button type="button" class="side" data-do="again">새 게임</button>
         <button type="button" class="side" data-do="host-close">방 닫기</button>${U.closeButton()}`),
       jobs: () => U.showJobs(g.state.players),

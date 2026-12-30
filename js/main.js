@@ -8,9 +8,10 @@
 
   // ---------- 화면 틀 ----------
   function screen(html) {
+    root.SE_FX.ambient(null); root.SE_SOUND.beat(false);
     $('game').hidden = true;
     $('setup').hidden = false;
-    $('setup').innerHTML = html + root.SE_FULL();
+    $('setup').innerHTML = html + `<div class="corner">${root.SE_SPEAKER()}${root.SE_FULL()}</div>`;
   }
   /** what: 'both' 한 기기 / 'stage' 큰 화면 / 'hand' 손패 */
   function game(what) {
@@ -99,6 +100,7 @@
     close: U.closeDialog,
     rules: U.showRules,
     fullscreen: U.toggleFull,
+    sound: root.SE_SOUND.toggle,
     'local-new': () => { setRole(root.SE_LOCAL); root.SE_LOCAL.setup(); },
     'local-resume': () => { root.SE_LOCAL.resume(); guard(true); },
     'host-new': hostForm,
@@ -107,10 +109,14 @@
     'player-resume': () => online(root.SE_PLAYER, 'player', () => root.SE_PLAYER.resume()),
   };
 
+  const QUIET = ['menu', 'rules', 'jobs', 'log', 'close', 'sound', 'host-start', 'caught']; // 따로 소리가 나는 버튼
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
-    if (!b || $('hand').contains(b) && !['menu', 'fullscreen'].includes(b.dataset.do)) return; // 손패 안의 버튼은 handctl.js 가 처리
+    if (!b) return;
     const d = b.dataset;
+    if (d.card) root.SE_SOUND.play(b.getAttribute('aria-pressed') === 'true' ? 'unpick' : 'pick');
+    else if (!QUIET.includes(d.do)) root.SE_SOUND.play('tap');
+    if (b.closest('#hand') && !['menu', 'fullscreen', 'sound'].includes(d.do)) return; // 손패 안의 버튼은 handctl.js 가 처리
     if (d.kick !== undefined) root.SE_HOST.kick(Number(d.kick));
     else if (d.claim !== undefined) root.SE_PLAYER.claim(Number(d.claim));
     else if (d.do) { const f = (role && role.command[d.do]) || COMMAND[d.do]; if (f) f(); }

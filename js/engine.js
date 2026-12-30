@@ -229,10 +229,8 @@
   }
   const teamReady = (state) => state.phase === 'team' && state.team.need.every((i) => state.team.cards[i]);
   /** 합체 공격 피해: 카드마다 상성을 계산하고, 동료들의 피해는 절반. 직업 능력과 추가 효과는 없음. picks: [{ player, card }] */
-  function teamDamage(state, picks) {
-    const rate = (c) => state.rules.affinity[affinity(state, c.suit, enemyOf(state).suit)] || 1;
-    return Math.ceil(picks.reduce((n, { player, card }) => n + card.value * rate(card) * (player === state.turn ? 1 : state.rules.teamShare), 0));
-  }
+  const teamDamagePart = (state, { player, card }) => card.value * (state.rules.affinity[affinity(state, card.suit, enemyOf(state).suit)] || 1) * (player === state.turn ? 1 : state.rules.teamShare);
+  const teamDamage = (state, picks) => Math.ceil(picks.reduce((n, pick) => n + teamDamagePart(state, pick), 0));
 
   /** "들켰다!"를 누를 수 있는지 */
   function canCatch(state) {
@@ -721,7 +719,7 @@
 
   const api = {
     SCHEMA, createGame, apply, preview, defensePlan, canDefend, playError, assistOptions, assistCard, isSkill, canPass, canUseAbility, canReceive, abilityReady,
-    affinity, defenseBonus, guardValue, usable, scouted, canTeam, teamCard, teamReady, teamDamage, canCatch, suitsOf, enemyOf, attackOf, counterOf, sum,
+    affinity, defenseBonus, guardValue, usable, scouted, canTeam, teamCard, teamReady, teamDamage, teamDamagePart, canCatch, suitsOf, enemyOf, attackOf, counterOf, sum,
   };
   root.SE_ENGINE = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

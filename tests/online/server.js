@@ -2,7 +2,7 @@
 const http = require('http'); const fs = require('fs'); const path = require('path');
 const { PeerServer } = require('peer');
 const ROOT = path.join(__dirname, '../..');
-const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2' };
+const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp', mp3: 'audio/mpeg', woff2: 'font/woff2' };
 PeerServer({ port: 9000, host: '127.0.0.1', path: '/' }, () => console.log('peer ready'));
 http.createServer((q, r) => {
   let f = decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/^\/starlight/, '') || '/';

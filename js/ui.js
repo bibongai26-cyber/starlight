@@ -85,7 +85,7 @@
     const stop = () => { clearTimeout(timer); timer = 0; n = 0; };
     const step = () => {
       if (n === 3) { stop(); onStrike(); return; }
-      n++; onStep();
+      n++; root.SE_SHOW.count(n); onStep();
       if (timer) timer = setTimeout(step, 900);
     };
     return {
@@ -113,13 +113,14 @@
   };
 
   // ---------- 창 ----------
-  function openDialog(html) {
+  function openDialog(html, cls) {
     const d = $('dialog');
+    d.className = `dialog ${cls || ''}`;
     d.innerHTML = html;
-    if (!d.open) d.showModal();
+    if (!d.open) { d.showModal(); root.SE_SOUND.play('page'); }
     d.scrollTop = 0;
   }
-  const closeDialog = () => { if ($('dialog').open) $('dialog').close(); };
+  const closeDialog = () => { if ($('dialog').open) { $('dialog').close(); root.SE_SOUND.play('shut'); } };
   /** 정말 할지 물어보기. 그만두는 쪽이 큰 버튼 */
   const ask = (title, text, command, label) => openDialog(`<h2>${title}</h2><p>${text}</p>
       <button type="button" class="main" data-do="close">계속하기</button><button type="button" class="side" data-do="${command}">${label}</button>`);
@@ -167,7 +168,7 @@
       </ul>
       <h3>왁자지껄</h3>
       <ul class="guide">
-        ${row('talk', '말하기', '내 카드의 정확한 숫자와 효과 이름만 비밀. 속성, 카드 종류, 장수, 작전은 물론 “좀 세!” 같은 힌트도 괜찮다')}
+        ${row('talk', '말하기', '내 카드의 숫자와 효과만 비밀. 속성, 카드 종류, 장수, 작전은 다 말해도 된다')}
         ${row('team', '합체 공격', `한 판에 ${CONFIG.teamAttacks}번. 자기 차례에 시작하면 모두 속성 카드 1장씩 골라 “하나, 둘, 셋!”에 함께 낸다. 동료들의 피해는 절반. 상성만 계산하고, 반격은 차례인 사람이 받는다`)}
       </ul>
       <h3>장난꾸러기</h3>
@@ -185,7 +186,7 @@
       <ul class="guide">${Object.entries(CONFIG.effects).map(([id, e]) => row(id, e.name, e.text)).join('')}</ul>
       <p class="fine">효과 카드 1장마다 한 번씩 일어난다.</p>
       ${closeButton()}
-      <p class="fine">아이콘: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0)</p>`);
+      <p class="fine">아이콘: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0). 효과음 일부: <a href="https://kenney.nl" target="_blank" rel="noopener">Kenney</a> 외 (CC0)</p>`);
   }
 
   // 게임 중에 화면이 꺼지지 않게 (지원하는 기기만)

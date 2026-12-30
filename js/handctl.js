@@ -19,6 +19,8 @@
 
     function set(next) {
       const before = v && v.state;
+      const old = v;
+      const kept = old && old.viewer === next.viewer ? snapshot(next.state.players[next.viewer].hand.map((c) => c.id)) : [];
       v = { offers: [], fresh: [], ...next };
       const s = v.state;
       // 상황이 바뀌면 고른 카드를 비운다. 동료가 보태기만 한 경우에는 그대로 둔다
@@ -26,6 +28,24 @@
       if (!same) reset();
       else picked = picked.filter(cardOf);
       render();
+      if (old) motion(kept, old, s);
+    }
+
+    // 다시 그리기 전에, 곧 손을 떠날 카드의 자리와 모습을 남겨 둔다
+    const snapshot = (hand) => [...el.querySelectorAll('.card[data-card]')].filter((n) => !hand.includes(n.dataset.card)).map((n) => {
+      const node = n.cloneNode(true);
+      [n, ...n.children].forEach((x, i) => { const [from, to] = [getComputedStyle(x), i ? node.children[i - 1] : node]; for (const k of ['fontSize', 'width', 'height', 'padding', 'gap']) to.style[k] = from[k]; });
+      return { id: n.dataset.card, rect: n.getBoundingClientRect(), node };
+    });
+    /** 손을 떠난 카드는 날려 보내고, 새로 온 카드는 소리를 낸다 */
+    function motion(kept, old, s) {
+      if (old.state.game !== s.game || old.state.phase === 'scout' || s.phase === 'scout') return;
+      const lost = kept.filter((c) => old.state.players[v.viewer].hand.some((x) => x.id === c.id));
+      const stolen = s.stolen && s.stolen.player === v.viewer && s.stolen.card && lost.find((c) => c.id === s.stolen.card.id);
+      const rest = lost.filter((c) => c !== stolen);
+      if (rest.length) { root.SE_SHOW.leave(rest, s.show ? 'play' : 'drop'); root.SE_SOUND.play('throw', { vol: 0.9 }); }
+      if (stolen) { root.SE_SHOW.leave([stolen], 'steal'); if (opt.online) { root.SE_SOUND.play('steal'); if (navigator.vibrate && root.SE_SOUND.on()) navigator.vibrate([40, 40, 40]); } }
+      if (v.fresh !== old.fresh) v.fresh.slice(0, 8).forEach((_, i) => root.SE_SOUND.play('deal', { delay: 0.1 + i * 0.08 }));
     }
 
     function render() {
@@ -41,7 +61,7 @@
       if (opt.onChange) opt.onChange(plan);
     }
 
-    const act = (action) => { if (!v.waiting) opt.onAction(action); };
+    const act = (action) => { if (!v.waiting && !v.state.show) opt.onAction(action); };
 
     const COMMAND = {
       play: () => act({ type: 'play', cards: picked, ...(suit ? { suit } : {}) }),
@@ -67,6 +87,7 @@
 
     function pickCard(id) {
       const s = v.state;
+      if (s.show) return;
       if (s.phase === 'team') { opt.onJoin(s.team.cards[v.viewer] === id ? null : id, v.viewer); return; }
       if (v.viewer !== s.turn) { // 다른 사람 차례: 내 동료 카드를 보태거나 거두기
         opt.onOffer(v.offers.some((o) => o.id === id) ? null : id, v.viewer);

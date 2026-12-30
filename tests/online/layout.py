@@ -9,7 +9,7 @@ JS='''([n,players,mode,all_])=>{const S=SE_ENGINE.createGame(SE_CONFIG,{players,
  const picked=mode==='picked'?S.players[v].hand.filter(c=>c.kind!=='ally').map(c=>c.id):[];
  const el=document.getElementById('hand');SE_MAIN.game('hand');
  SE_HAND.render(el,{state:S,config:SE_CONFIG,viewer:v,picked,plan:picked.length?SE_ENGINE.preview(S,[picked[0]]):null,defense:mode==='defend'?SE_ENGINE.defensePlan(S,[]):null,helpers:[],suit:null,mode:null,online:true,all:all_,offers:mode==='play'?[]:[{player:(v+1)%players,type:'number'},{player:(v+2)%players,type:'effect'}],fresh:[],needHelp:false,waiting:false});
- const bad=[];for(const q of el.querySelectorAll('.card,.actions button,.tabs button,.me button,.assists>span')){const r=q.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const name=q.className+' '+q.innerText.trim().slice(0,8);
+ const bad=[];for(const q of el.querySelectorAll('.card,.actions button,.tabs button,.me button,.assists>span')){const r=q.getBoundingClientRect();if(!r.width)continue;const x=r.x+r.width/2,y=r.y+r.height/2;const name=q.className+' '+q.innerText.trim().slice(0,8);
   if(r.left<-1||r.right>innerWidth+1||r.top<0||r.bottom>innerHeight+1)bad.push('밖 '+name);
   for(const f of [.15,.5,.85]){const t=document.elementFromPoint(x,r.y+r.height*f);if(!q.disabled&&t&&!q.contains(t)&&!t.closest('.card i')){bad.push('덮임 '+name+' ← '+(t.className.baseVal??t.className));break}}}
  const rows=new Set([...el.querySelectorAll('.card:not(.picked)')].map(c=>Math.round(c.offsetTop))).size;

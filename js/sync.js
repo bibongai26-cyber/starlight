@@ -35,13 +35,18 @@
     };
   }
 
-  function privateView(state, seats, offers) {
+  /** 이번 행동으로 손을 떠난 카드들의 id */
+  const goneCards = (events) => events.flatMap((e) => [...(e.type === 'play' || e.type === 'defend' ? [...e.cards, ...e.assists.map((h) => h.card)] : []), ...(e.type === 'strike' ? e.picks.map((h) => h.card) : [])]).map((c) => c.id);
+
+  /** gone: 큰 화면의 연출이 끝나기 전에 손패에서 먼저 뺄 카드 id */
+  function privateView(state, seats, offers, gone) {
     const mine = (i) => seats.includes(Number(i));
+    const left = (hand) => (gone ? hand.filter((c) => !gone.includes(c.id)) : hand);
     return {
       seats, team: state.team ? Object.fromEntries(Object.entries(state.team.cards).filter(([i]) => mine(i))) : {},
       stolen: state.stolen && mine(state.stolen.player) ? state.stolen : null,
       offers: Object.fromEntries((offers || []).filter((o) => mine(o.player)).map((o) => [o.player, o.card.id])),
-      hands: Object.fromEntries(seats.map((i) => [i, state.players[i].hand])), scout: seats.includes(state.turn) ? E.scouted(state) : [],
+      hands: Object.fromEntries(seats.map((i) => [i, left(state.players[i].hand)])), scout: seats.includes(state.turn) ? E.scouted(state) : [],
     };
   }
 
@@ -62,7 +67,7 @@
     };
   }
 
-  const api = { publicView, privateView, clientState, needHelp, teamDone, hideOffers };
+  const api = { publicView, privateView, clientState, needHelp, teamDone, hideOffers, goneCards };
   root.SE_SYNC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

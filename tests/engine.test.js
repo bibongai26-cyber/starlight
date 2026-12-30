@@ -593,3 +593,36 @@ test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘�
   assert.ok(struck > 1000); assert.ok(taunted > 500); assert.ok(combos > 500);
   assert.ok(helped > 50, `동료가 막기를 도운 횟수 ${helped}`);
 });
+
+test('연출용: 합체 공격의 각자 몫을 더하면 피해와 같고, 낸 카드 목록이 맞음', () => {
+  const S = require('../js/sync.js');
+  let s = E.createGame(CONFIG, { players: 3, seed: 4, jobs: false, first: 0 });
+  const enemy = E.enemyOf(s); enemy.suit = 'water'; enemy.hp = enemy.maxHp = 99;
+  const card = (suit, value) => ({ id: `${suit}${value}`, kind: 'normal', suit, value });
+  s.players[0].hand = [card('electric', 6), card('wind', 10)]; s.players[1].hand = [card('fire', 8)]; s.players[2].hand = [card('water', 4)];
+  s = E.apply(s, { type: 'team' }).state;
+  [['electric6', 0], ['fire8', 1], ['water4', 2]].forEach(([id, player]) => { s = E.apply(s, { type: 'join', player, card: id }).state; });
+  const parts = [0, 1, 2].map((player) => E.teamDamagePart(s, { player, card: s.players[player].hand[0] }));
+  assert.deepEqual(parts, [9, 2, 2]);
+  const { events } = E.apply(s, { type: 'strike' });
+  assert.equal(events.find((e) => e.type === 'damage').amount, 13);
+  const gone = S.goneCards(events);
+  assert.deepEqual(gone, ['electric6', 'fire8', 'water4']);
+  assert.deepEqual(S.privateView(s, [0], [], gone).hands[0].map((c) => c.id), ['wind10']);
+  assert.equal(S.privateView(s, [0], []).hands[0].length, 2);
+});
+
+test('효과음: 쓰는 이름마다 파일이 있고, 남는 파일이 없음', () => {
+  const fs = require('fs'); const path = require('path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const table = read('js/sound.js').match(/const FILES = (\{[\s\S]*?\});/)[1];
+  const files = new Function(`return ${table}`)();
+  const want = Object.entries(files).flatMap(([n, k]) => (k > 1 ? Array.from({ length: k }, (_, i) => `${n}-${i + 1}.mp3`) : [`${n}.mp3`])).sort();
+  assert.deepEqual(fs.readdirSync(path.join(__dirname, '../sound')).filter((f) => f.endsWith('.mp3')).sort(), want);
+  // 코드에서 부르는 이름이 모두 표에 있는지
+  for (const f of ['show', 'host', 'local', 'player', 'handctl', 'main', 'ui']) {
+    for (const [, name] of read(`js/${f}.js`).matchAll(/(?:sfx|say|SE_SOUND\.play)\('([a-z-]+)'/g)) assert.ok(files[name], `${f}.js: ${name}`);
+  }
+  for (const suit of Object.keys(CONFIG.suits)) for (const k of ['cast', 'hit', 'minion', 'general']) assert.ok(files[`${k}-${suit}`], `${k}-${suit}`);
+  for (const p of Object.keys(CONFIG.pranks.list)) assert.ok(files[p], p);
+});

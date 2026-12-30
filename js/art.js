@@ -8,6 +8,8 @@
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
     full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     unfull: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+    sound: '<path d="M4 9.5v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/>',
+    mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>',
     undo: '<path d="M8.5 4L4 8.5 8.5 13M4.5 8.5H14a5.5 5.5 0 0 1 0 11H8"/>',
   };
 
@@ -32,6 +34,15 @@
     }
     return loaded.get(name);
   }
+  /** 적 그림을 모두 미리 받아 둔다 (나타나는 장면이 끊기지 않게) */
+  let ready = false;
+  function preload() {
+    if (ready) return;
+    ready = true;
+    foe('boss');
+    for (const t of ['minion', 'general']) for (const s of Object.keys(root.SE_CONFIG.suits)) foe(t, s);
+    for (const img of loaded.values()) img.decode().catch(() => {});
+  }
   const thumb = (tier, art) => `<img class="thumb" alt="" draggable="false" src="${foeSrc(foeName(tier, art))}">`;
 
   // 능선에 선 원정대. 사람 수만큼 서고, 지금 차례인 사람이 밝다
@@ -42,5 +53,5 @@
     return `<div class="party" aria-hidden="true">${out}</div>`;
   }
 
-  root.SE_ART = { icon, foe, foeFlies, thumb, party };
+  root.SE_ART = { icon, foe, preload, foeFlies, thumb, party };
 })(globalThis);

@@ -16,6 +16,8 @@
   - 같은 기기: 게임 주소를 다시 열거나 **게임으로 돌아가기**를 누릅니다.
   - 다른 기기: 같은 방 번호로 들어와 나간 사람의 이름을 고릅니다.
 - 큰 화면과 손패 모두 오른쪽 위 단추로 전체화면을 켜고 끕니다.
+- 카드를 내면 큰 화면에서 장면이 펼쳐지고, 끝나면 손패가 이어집니다. 전장을 누르면 장면을 건너뜁니다.
+- 소리는 큰 화면 오른쪽 위 스피커 단추로 켜고 끄고, 크기는 메뉴에서 바꿉니다. 손패 기기는 메뉴에서 따로 정합니다.
 - 큰 화면이 게임을 진행하므로 노트북의 창은 닫지 마세요. 닫았다면 같은 노트북에서 **원정 이어하기**를 누릅니다.
 
 ## 테스트 플레이
@@ -42,6 +44,9 @@
 | `js/engine.js` | 규칙 (화면과 분리된 순수 함수) |
 | `js/stage.js`, `js/hand.js` | 전장 화면, 손패 화면 그리기 |
 | `js/handctl.js` | 손패에서 카드를 고르고 행동으로 바꾸기 |
+| `js/show.js` | 장면 연출: 엔진의 사건(events)을 차례대로 장면으로 |
+| `js/fx.js` | 불꽃, 물보라, 번개 같은 입자 (캔버스) |
+| `js/sound.js`, `sound/` | 효과음 재생과 소리 파일 |
 | `js/ui.js` | 창(규칙, 직업, 기록, 결과)과 공용 도구 |
 | `js/main.js` | 첫 화면, 화면 전환 |
 | `js/local.js` | 한 기기로 하기 |
@@ -53,17 +58,18 @@
 | `js/vendor/` | PeerJS와 QR 라이브러리 |
 | `tests/engine.test.js` | 규칙 자동 검사: `node --test` |
 | `tests/simulate.js` | 자동 플레이로 승률과 시간 확인: `node tests/simulate.js 3000` |
-| `tools/` | 아이콘, 배경, 적 캐릭터(`tools/foes/`)를 만드는 도구 (게임 실행에는 필요 없음) |
+| `tools/` | 아이콘, 배경, 적 캐릭터(`tools/foes/`), 효과음(`tools/sounds/`)을 만드는 도구 (게임 실행에는 필요 없음) |
 
 ## 제작 순서
 - [x] 1단계 기본 게임
 - [x] 2단계 직업 능력, 상성, 카드 종류
 - [x] 3단계 여러 기기로 하기, 테스트 플레이
 - [x] 4단계 왁자지껄 규칙: 합체 공격, 장난꾸러기
-- [ ] 5단계 연출, 효과음, 밸런스
+- [x] 5단계 연출, 효과음 (밸런스는 가족이 해 본 뒤 다시 조정)
 
 ## 출처
 - 적 캐릭터와 배경: 이 프로젝트에서 직접 그림
 - 아이콘: [game-icons.net](https://game-icons.net) (Lorc, Delapouite 외), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 색과 크기를 바꿔 사용
+- 효과음: 직접 합성한 소리와 [Kenney](https://kenney.nl) 등의 CC0 녹음. 자세한 것은 `sound/README.md`
 - 글꼴: [Hahmlet](https://github.com/hyper-type/hahmlet) (SIL Open Font License, `fonts/OFL-Hahmlet.txt`)
 - 라이브러리: `js/vendor/README.md`

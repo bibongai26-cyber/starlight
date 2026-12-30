@@ -16,7 +16,7 @@ if TEST: order=['s25']
 NAMES=['아빠','엄마','지우','하준','할머니']
 HOSTVP={'width':1920,'height':960}
 # 손패 기기 안에서, 화면에 보이는 정보만으로 무엇을 누를지 고른다
-PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=c,E=SE_ENGINE;const mine=s.turn===viewer;window.__moves=(window.__moves||0)+1;
+PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=c,E=SE_ENGINE;if(s.show)return null;const mine=s.turn===viewer;window.__moves=(window.__moves||0)+1;
  const btn=k=>{const b=document.querySelector(`#hand button[data-do=${k}]`);return b&&!b.disabled};
  if(s.phase==='over')return{over:s.result};
  if(s.phase==='team'){if(!s.team.need.includes(viewer)||s.team.cards[viewer])return null;const l=s.players[viewer].hand.filter(x=>E.teamCard(s,viewer,x));if(mine&&Math.random()<.1)return{do:'cancel'};return{join:l[Math.floor(Math.random()*l.length)].id}}
@@ -76,10 +76,10 @@ with sync_playwright() as p:
     done=None; idle=0
     while steps<900 and not done:
         moved=False
-        if host.locator('.sign').count():
-            k=host.evaluate("document.querySelector('.sign b').innerText"); shot('prank-'+{'침':'witch','거':'clown','메':'golem','간':'thief'}[k[0]],allp)
+        if host.locator('.sign').count() and host.locator('.sign').is_visible(): # 떨어지기 전에는 숨어 있다
+            k=host.evaluate("document.querySelector('.sign b').textContent"); shot('prank-'+{'침':'witch','거':'clown','메':'golem','간':'thief'}[k[0]],allp)
             c0=host.locator('[data-do=caught]:not([disabled])')
-            if c0.count() and random.random()<.1: c0.click(); stats['들켰다']=stats.get('들켰다',0)+1
+            if c0.count() and random.random()<.1: host.evaluate("document.querySelector('[data-do=caught]')?.click()");  stats['들켰다']=stats.get('들켰다',0)+1
         for i,g in enumerate(phones):
             a=g.evaluate(PICK)
             if not a: continue
@@ -111,9 +111,9 @@ with sync_playwright() as p:
         ov=[(n,pg.evaluate("[document.documentElement.scrollWidth-innerWidth,document.documentElement.scrollHeight-innerHeight]")) for n,pg in allp]
         for n,o in ov:
             if o[0]>0 or o[1]>0: errs.append(f'넘침 {n} {o}')
-        if steps>25 and not tested:
+        if steps>12 and not tested:
             tested=True
-            before=host.inner_text('.foe'); host.reload(); host.wait_for_selector('.foe'); assert host.inner_text('.foe')==before,'큰 화면 새로고침'
+            host.wait_for_selector('#stage:not(.acting)'); before=host.inner_text('.foe'); host.reload(); host.wait_for_selector('.foe'); assert host.inner_text('.foe')==before,'큰 화면 새로고침'
             host.wait_for_function("!document.querySelector('.plates .off')",timeout=20000); print('큰 화면 새로고침 뒤 기기들이 스스로 다시 이어짐')
             # 스스로 나가기: 묻는 창 → 계속하기 → 다시 나가기 → 모두 멈춤 → 첫 화면에서 바로 돌아오기
             g=phones[0]; h0=g.inner_text('#hand .cards'); leave=lambda: (g.click('#hand [data-do=menu]'), g.click('#dialog [data-do=player-leave]'), g.wait_for_selector('#dialog [data-do=leave-now]'))

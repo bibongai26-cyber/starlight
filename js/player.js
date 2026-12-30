@@ -20,7 +20,12 @@
   let picked = 0;        // 합체 공격에 카드를 고른 사람 수
   let hands = {};        // 자리 → 방금 전 손패의 카드 id
   let fresh = [];        // 새로 뽑은 카드
+  let helping = false;   // 도와 달라는 소리를 이미 냈는지
+  let short = false;
+  let counted = '';
   let ctl = null;
+  const sfx = (sound, opt) => root.SE_SOUND.play(sound, opt);
+  const buzz = (pattern) => { if (navigator.vibrate && root.SE_SOUND.on()) navigator.vibrate(pattern); };
 
   const saved = () => { const s = store.get(SAVE_KEY); return s && s.room && Date.now() - s.time < 3 * 3600e3 ? s : null; };
   const forget = () => store.set(SAVE_KEY, { name });
@@ -71,7 +76,19 @@
         viewer = priv.seats.includes(pub.turn) ? pub.turn : priv.seats[0];
       }
       const called = mine && pub.turn !== turn && turn !== null; // 내 차례가 됐거나, 합체 공격이 시작됐거나
-      if ((called || (pub.team && phase !== 'team')) && !pub.test && navigator.vibrate) navigator.vibrate(80);
+      const ring = called || (pub.team && phase !== 'team');
+      if (ring) { sfx('myturn'); if (!pub.test) buzz(80); }
+      // 막을 힘이 모자라는 동료를 내가 도울 수 있을 때
+      const helpful = pub.needHelp && !mine && !pub.show && !pub.assisted.includes(viewer) && priv.hands[viewer] && priv.hands[viewer].some((c) => c.kind === 'ally' && !['combo', 'taunt'].includes(c.effect));
+      if (helpful && !helping) { sfx('help'); buzz([60, 50, 60]); }
+      helping = !!helpful;
+      if (pub.short && !short && mine) { sfx('nope'); buzz([30, 30, 30]); }
+      short = pub.short;
+      if (pub.count && pub.count !== counted) buzz(pub.count === '셋!' ? 160 : 50);
+      counted = pub.count;
+      if (pub.phase === 'over' && phase && phase !== 'over') { // 끝: 이기면 내 화면에도 색종이
+        if (pub.result === 'win') { root.SE_FX.confetti(70, { left: 0, top: 0, width: innerWidth }); buzz([80, 60, 80, 60, 200]); } else buzz(300);
+      }
       // 테스트 플레이의 합체 공격: 한 사람이 고르면 아직 안 고른 사람 손패로
       if (pub.test && pub.team && pub.team.done.length > picked) viewer = U.nextPicker({ team: { need: pub.team.need, cards: priv.team }, turn: pub.turn }, viewer);
       picked = pub.team ? pub.team.done.length : 0;
@@ -151,6 +168,7 @@
       menu: () => U.openDialog(`<h2>메뉴</h2><p class="room-code">방 번호 <b>${room}</b></p>
         <button type="button" class="side" data-do="rules">규칙</button>
         <button type="button" class="side" data-do="jobs">직업</button>
+        ${root.SE_SOUND.slider()}
         <button type="button" class="side" data-do="player-leave">나가기</button>${U.closeButton()}`),
       jobs: () => U.showJobs(pub.players),
     },

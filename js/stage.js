@@ -83,6 +83,7 @@
       ? `<button type="button" data-do="caught" ${E.canCatch(state) ? '' : 'disabled'}>들켰다! <span>${icon('attack')}+1</span></button>` : ''}</aside>`;
   }
 
+  let sunAt = 0;
   function render(el, view) {
     const { state, config, plan, last } = view;
     const enemy = E.enemyOf(state);
@@ -97,15 +98,21 @@
     const weak = E.suitsOf(state).find((s) => E.affinity(state, s, enemy.suit) === 'weak');
 
     el.dataset.suit = enemy.suit;
+    el.dataset.phase = state.phase;
+    const beat = -Math.round(performance.now() % 60000); // 다시 그려도 숨쉬는 움직임이 이어지게
+    const won = state.result === 'win';
+    if (!won) sunAt = 0; else if (!sunAt) sunAt = performance.now(); // 해돋이는 다시 그려도 처음부터 되풀이하지 않는다
     el.classList.toggle('big', !!view.big);
     el.innerHTML = `
       <header class="bar">
         <button type="button" data-do="menu" aria-label="메뉴">${icon('menu')}</button>
         ${route(state)}
         <button type="button" data-do="undo" aria-label="되돌리기" ${view.canUndo ? '' : 'disabled'}>${icon('undo')}</button>
+        ${root.SE_SPEAKER()}
         ${root.SE_FULL()}
       </header>
       <div class="scene">
+        ${won ? `<div class="sunrise" style="animation-delay:${Math.round(sunAt - performance.now())}ms"></div>` : ''}<div class="mist" style="animation-delay:${beat}ms"></div>
         ${view.big ? banner(view) : ''}
         <div class="piles">
           <span role="img" aria-label="뽑기 더미 ${state.deck.length}장">${icon('deck')}${state.deck.length}</span>
@@ -113,7 +120,7 @@
           <span class="${state.reviveTokens ? 'token' : 'spent'}" role="img" aria-label="부활 토큰 ${state.reviveTokens}개">${icon('revive')}${state.reviveTokens}</span>
           <span class="${state.teamTokens ? '' : 'spent'}" role="img" aria-label="합체 공격 ${state.teamTokens}번">${icon('team')}${state.teamTokens}</span>
         </div>
-        <div class="monster-wrap ${enemy.tier} ${foeFlies(enemy.tier, enemy.art) ? 'fly' : ''}" id="monster"></div>
+        <div class="monster-wrap ${enemy.tier} ${foeFlies(enemy.tier, enemy.art) ? 'fly' : ''} ${won ? 'gone' : ''}" id="monster" style="--beat:${beat}ms"></div>
         ${sign(view)}
         ${view.count ? `<p class="shout" aria-live="assertive">${view.count}</p>` : ''}
         ${party(state.players.length, state.phase === 'team' ? -1 : state.turn)}
@@ -123,7 +130,7 @@
         ${view.big ? plates(view) : ''}
         <div class="foe">
           <h2><span class="crest suit-${enemy.suit}" role="img" aria-label="${name} 속성">${icon(enemy.suit)}</span>${enemy.name}</h2>
-          <div class="hp" role="img" aria-label="체력 ${hp}${planned ? `, 내면 ${after}` : ''}">
+          <div class="hp ${hp <= enemy.maxHp * 0.3 ? 'low' : ''}" role="img" aria-label="체력 ${hp}${planned ? `, 내면 ${after}` : ''}">
             <div class="hp-loss" style="width:${pct(hp)}"></div>
             <div class="hp-fill" style="width:${pct(after)}"></div>
             <strong>${icon('heart')}${hp}${planned ? `<i>▸</i>${after}` : ''}</strong>
@@ -139,17 +146,5 @@
     el.querySelector('#monster').append(foe(enemy.tier, enemy.art));
   }
 
-  // 피해 숫자 띄우기
-  function hit(el, amount) {
-    const wrap = el.querySelector('#monster');
-    if (!wrap || !amount) return;
-    const n = document.createElement('span');
-    n.className = 'hit';
-    n.textContent = `-${amount}`;
-    wrap.append(n);
-    wrap.classList.add('shake');
-    setTimeout(() => { n.remove(); wrap.classList.remove('shake'); }, 900);
-  }
-
-  root.SE_STAGE = { render, hit };
+  root.SE_STAGE = { render };
 })(globalThis);

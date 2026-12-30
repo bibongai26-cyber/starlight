@@ -14,9 +14,10 @@
 
   function cardHtml(card, view, { picked, enabled, order, suit }) {
     const { state, config } = view;
-    const cls = ['card', card.kind, card.suit ? `suit-${card.suit}` : '', picked ? 'picked' : '', view.fresh.includes(card.id) ? 'fresh' : ''].join(' ');
+    const nth = view.fresh.indexOf(card.id); // 새로 뽑은 카드는 차례로 하나씩
+    const cls = ['card', card.kind, card.suit ? `suit-${card.suit}` : '', picked ? 'picked' : '', nth >= 0 ? 'fresh' : ''].join(' ');
     const s = suit || card.suit;
-    const rel = s && E.affinity(state, s, E.enemyOf(state).suit);
+    const rel = s && state && E.affinity(state, s, E.enemyOf(state).suit);
     const mark = rel ? `<i class="${rel}">${rel === 'strong' ? '▲' : '▼'}</i>` : '';
     let body; let label;
     if (card.kind === 'skill') {
@@ -31,8 +32,11 @@
       const pip = card.kind === 'ally' ? 'ally' : card.kind === 'normal' ? null : card.suit; // 포섭한 적은 그림이 적이라 속성을 동그라미로
       body = `${card.value ? `<b>${card.value}</b>` : ''}${main}${pip ? `<span class="pip">${icon(pip)}</span>` : ''}`;
     }
-    return `<button type="button" class="${cls}" data-card="${card.id}" aria-pressed="${picked}" aria-label="${label}" ${enabled ? '' : 'disabled'}>${body}${mark}${order ? `<em>${order}</em>` : ''}</button>`;
+    return `<button type="button" class="${cls}" ${nth > 0 ? `style="animation-delay:${nth * 80}ms"` : ''} data-card="${card.id}" aria-pressed="${picked}" aria-label="${label}" ${enabled ? '' : 'disabled'}>${body}${mark}${order ? `<em>${order}</em>` : ''}</button>`;
   }
+
+  /** 날아다니는 카드의 앞면 (show.js) */
+  const face = (card) => cardHtml(card, { state: null, config: root.SE_CONFIG, fresh: [] }, { enabled: true });
 
   const chip = (name, text, cls, label) => `<span class="chip ${cls || ''}" role="img" aria-label="${label} ${text}">${icon(name)}${text}</span>`;
   const suitPicker = (view, chosen, except) => `<div class="suits-pick">${E.suitsOf(view.state).filter((s) => s !== except)
@@ -55,6 +59,7 @@
   function promptHtml(view, mine) {
     const { state, plan, picked, mode } = view;
     if (view.paused && view.paused.length) return `<p class="bad">잠깐 멈춤! ${view.paused.map(root.SE_ESC).join(', ')} 기다리는 중</p>`;
+    if (state.show) return `<p class="look">${icon('scout')} 큰 화면을 보자!</p>`;
     if (view.count) return `<p class="count-word">${view.count}</p>`;
     if (state.phase === 'team') {
       if (!state.team.need.includes(view.viewer)) return `<p>${icon('team')} 낼 카드가 없다. 응원하자!</p>`;
@@ -144,12 +149,12 @@
     const p = view.state.players[view.viewer];
     const job = view.config.jobs[p.job];
     return `<header class="me">${icon(p.job)}<div><b>${root.SE_ESC(p.name)}</b> ${job.name}<p>${job.text}</p></div>
-      ${root.SE_FULL()}<button type="button" data-do="menu" aria-label="메뉴">${icon('menu')}</button></header>`;
+      ${root.SE_SPEAKER()}${root.SE_FULL()}<button type="button" data-do="menu" aria-label="메뉴">${icon('menu')}</button></header>`;
   }
 
   function render(el, view) {
     const { state, viewer, picked, suit } = view;
-    const stop = !!(view.paused && view.paused.length); // 누가 나가서 멈춤
+    const stop = !!(view.paused && view.paused.length) || !!state.show; // 누가 나가서 멈춤, 또는 큰 화면의 연출 중
     const mine = viewer === state.turn && state.phase !== 'over';
     const scouting = mine && state.phase === 'scout';
     const canPick = mine && !stop && ['play', 'defend', 'scout'].includes(state.phase) && !['give', 'shaman'].includes(view.mode);
@@ -161,7 +166,7 @@
     const team = state.phase === 'team' ? state.team : null;
     const cards = scouting ? E.scouted(state) : state.players[viewer].hand;
     const n = Math.max(cards.length, 1);
-    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${(mine || (team && team.need.includes(viewer) && !team.cards[viewer])) && view.online ? 'myturn' : ''} ${view.waiting ? 'waiting' : ''}`;
+    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${(mine || (team && team.need.includes(viewer) && !team.cards[viewer])) && view.online ? 'myturn' : ''} ${view.waiting || state.show ? 'waiting' : ''}`;
     el.innerHTML = `
       ${view.online ? meHtml(view) : ''}${!view.online || view.all ? tabsHtml(view) : ''}
       <div class="prompt" aria-live="polite">${promptHtml(view, mine)}</div>
@@ -178,5 +183,5 @@
       <div class="actions">${actionsHtml(view, mine)}</div>`;
   }
 
-  root.SE_HAND = { render };
+  root.SE_HAND = { render, face };
 })(globalThis);
