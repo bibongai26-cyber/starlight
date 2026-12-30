@@ -2,7 +2,7 @@
 # python3 play.py 4        3, 4, 5명
 # python3 play.py test4    테스트 플레이: 손패 기기 한 대로 4명 규칙
 import os
-import sys, json
+import sys, json, random
 from playwright.sync_api import sync_playwright
 OUT=os.environ.get('SHOTS','/tmp/starlight-shots/'); os.makedirs(OUT,exist_ok=True); URL='http://localhost:8123/starlight/'
 TEST=sys.argv[1].startswith('test'); N=int(sys.argv[1].replace('test','')); TAG=sys.argv[2] if len(sys.argv)>2 else sys.argv[1]; SHOTS='noshot' not in sys.argv
@@ -19,9 +19,11 @@ HOSTVP={'width':1920,'height':960}
 PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=c,E=SE_ENGINE;const mine=s.turn===viewer;window.__moves=(window.__moves||0)+1;
  const btn=k=>{const b=document.querySelector(`#hand button[data-do=${k}]`);return b&&!b.disabled};
  if(s.phase==='over')return{over:s.result};
+ if(s.phase==='team'){if(!s.team.need.includes(viewer)||s.team.cards[viewer])return null;const l=s.players[viewer].hand.filter(x=>E.teamCard(s,viewer,x));if(mine&&Math.random()<.1)return{do:'cancel'};return{join:l[Math.floor(Math.random()*l.length)].id}}
+ if(mine&&btn('team')&&Math.random()<.35)return{do:'team'};
  if(!mine){ if(!['play','defend'].includes(s.phase)||s.assisted.includes(viewer)||offers.some(o=>o.player===viewer))return null;
    const a=s.players[viewer].hand.filter(x=>x.kind==='ally');return a.length&&(c.needHelp||Math.random()<.25)?{offer:a[0].id}:null}
- if(c.all&&['play','defend'].includes(s.phase)){const free=E.assistOptions(s).filter(o=>!offers.some(q=>q.player===o.player));if(free.length&&(c.needHelp||Math.random()<.2))return{assist:free[0].card.id}}
+ if(c.all&&['play','defend'].includes(s.phase)){const free=E.assistOptions(s).filter(o=>!offers.some(q=>q.player===o.player));if(free.length&&(c.needHelp||Math.random()<.2))return{assist:free[0].card.id,tab:free[0].player}}
  const h=s.players[viewer].hand,own=h.filter(E.usable),subs=[[]];for(const x of own){for(const y of subs.slice())subs.push([...y,x])}
  const as=offers.map(o=>({player:o.player,card:o.card.id}));
  if(s.phase==='chooseNext')return{next:(viewer+1)%s.players.length};
@@ -73,6 +75,10 @@ with sync_playwright() as p:
     done=None; idle=0
     while steps<900 and not done:
         moved=False
+        if host.locator('.sign').count():
+            k=host.evaluate("document.querySelector('.sign b').innerText"); shot('prank-'+{'침':'witch','거':'clown','메':'golem','간':'thief'}[k[0]],allp)
+            c0=host.locator('[data-do=caught]:not([disabled])')
+            if c0.count() and random.random()<.1: c0.click(); stats['들켰다']=stats.get('들켰다',0)+1
         for i,g in enumerate(phones):
             a=g.evaluate(PICK)
             if not a: continue
@@ -81,8 +87,13 @@ with sync_playwright() as p:
             steps+=1; moved=True
             if 'offer' in a:
                 g.click(f'#hand [data-card="{a["offer"]}"]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
+            if 'join' in a:
+                shot('team',allp); g.click(f'#hand [data-card="{a["join"]}"]'); stats['합체 고르기']=stats.get('합체 고르기',0)+1; g.wait_for_timeout(80); shot('team2',allp)
+                if host.locator('.shout').count(): shot('count',allp)
+                continue
             if 'assist' in a:
-                g.click(f'#hand [data-assist="{a["assist"]}"]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
+                assert g.locator('#hand .assists button').count()==0, '내 차례에 동료 카드 버튼'
+                g.click(f'#hand [data-tab="{a["tab"]}"]'); g.click(f'#hand [data-card="{a["assist"]}"]'); g.wait_for_timeout(60); shot('tab',allp); g.click('#hand [data-do=follow]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
             if 'next' in a: shot('choose',[allp[0],allp[i+1]]); g.click(f'#hand [data-next="{a["next"]}"]')
             else:
                 rev=g.evaluate('__v.rev||0')

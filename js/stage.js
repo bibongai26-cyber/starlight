@@ -3,6 +3,7 @@
  * view.big 이면 큰 화면 전용(사람 이름표와 안내 문구가 붙음) */
 (function (root) {
   const E = root.SE_ENGINE;
+  const S = root.SE_SYNC;
   const { icon, foe, foeFlies, party } = root.SE_ART;
 
   // 원정 길: 산길의 이정표. 처치하면 지나온 길이 되고, 포섭하면 깃발 색이 바뀐다
@@ -35,7 +36,7 @@
     if (!last) return '';
     if (last.pass) return '<span class="chip">패스</span>';
     const chip = (name, n) => (n ? `<span class="chip">${icon(name)}${n}</span>` : '');
-    return last.cards.map((c) => mini(c, last.suit)).join('') + (last.assists || []).map((h) => mini(h.card)).join('')
+    return (last.team ? icon('team') : '') + last.cards.map((c) => mini(c, last.suit)).join('') + (last.assists || []).map((h) => mini(h.card)).join('')
       + chip('heal', last.heal) + chip('draw', last.draw);
   }
 
@@ -44,7 +45,9 @@
     const { state, offers, online } = view;
     return `<ul class="plates">${state.players.map((p, i) => {
       const offer = offers.find((o) => o.player === i);
+      const ready = state.team && S.teamDone(state).includes(i);
       return `<li class="${i === state.turn && state.phase !== 'over' ? 'now' : ''} ${online[i] ? '' : 'off'}">
+        ${ready ? `<span class="offer"><span class="mini back">${icon('team')}</span></span>` : ''}
         ${offer ? `<span class="offer">${mini(offer.card)}</span>` : ''}${icon(p.job)}<b>${root.SE_ESC(p.name)}</b><small>${online[i] ? `${icon('deck')}${p.hand.length}` : '연결 끊김'}</small></li>`;
     }).join('')}</ul>`;
   }
@@ -54,12 +57,28 @@
     const name = root.SE_ESC(state.players[state.turn].name);
     const text = {
       play: `${name}의 차례`,
+      team: '합체 공격! 한 장씩 고르기',
       defend: needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : '반격이 온다!',
       chooseNext: '다음은 누구?', scout: `${name} 정찰 중`,
       crisis: '<span class="bad">막을 수 없다!</span>',
       over: state.result === 'win' ? '원정 성공' : '원정 실패',
     }[state.phase];
     return `<p class="banner" aria-live="polite">${text}</p>`;
+  }
+
+  // 장난꾸러기 푯말: 규칙과 "들켰다!" 버튼
+  let shown = null; // 푯말은 새 적과 함께 처음 나타날 때만 움직인다
+  function sign(view) {
+    const { state, config } = view;
+    const enemy = E.enemyOf(state);
+    const p = config.pranks.list[enemy.prank];
+    if (!p) return '';
+    const fresh = shown !== enemy;
+    shown = enemy;
+    const lost = state.stolen;
+    const text = lost ? `${root.SE_ESC(state.players[lost.player].name)}의 카드 1장을 훔쳤다!` : p.text;
+    return `<aside class="sign ${fresh ? 'new' : ''}" aria-label="장난꾸러기">${icon(enemy.prank)}<div><b>${p.name}</b><p>${text}</p></div>${p.talk
+      ? `<button type="button" data-do="caught" ${E.canCatch(state) ? '' : 'disabled'}>들켰다! <span>${icon('attack')}+1</span></button>` : ''}</aside>`;
   }
 
   function render(el, view) {
@@ -89,9 +108,12 @@
           <span role="img" aria-label="뽑기 더미 ${state.deck.length}장">${icon('deck')}${state.deck.length}</span>
           <span role="img" aria-label="버린 더미 ${state.discard.length}장">${icon('discard')}${state.discard.length}</span>
           <span class="${state.reviveTokens ? 'token' : 'spent'}" role="img" aria-label="부활 토큰 ${state.reviveTokens}개">${icon('revive')}${state.reviveTokens}</span>
+          <span class="${state.teamTokens ? '' : 'spent'}" role="img" aria-label="합체 공격 ${state.teamTokens}번">${icon('team')}${state.teamTokens}</span>
         </div>
         <div class="monster-wrap ${enemy.tier} ${foeFlies(enemy.tier, enemy.art) ? 'fly' : ''}" id="monster"></div>
-        ${party(state.players.length, state.turn)}
+        ${sign(view)}
+        ${view.count ? `<p class="shout" aria-live="assertive">${view.count}</p>` : ''}
+        ${party(state.players.length, state.phase === 'team' ? -1 : state.turn)}
         <div class="ledge"></div>
       </div>
       <div class="ground">

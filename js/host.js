@@ -6,7 +6,7 @@
   const S = root.SE_SYNC;
   const U = root.SE_UI;
   const { $, esc, store } = U;
-  const SAVE_KEY = 'starlight/host/v2';
+  const SAVE_KEY = 'starlight/host/v3';
 
   let net = null;       // 열어 둔 방 (net.js)
   let room = null;      // 방 번호
@@ -70,6 +70,8 @@
   }
 
   // ---------- 게임 ----------
+  const count3 = U.countdown(() => refresh(), () => act({ type: 'strike' })); // 합체 공격: 하나, 둘, 셋!
+
   function startGame() {
     const state = E.createGame(CONFIG, { players: count, names });
     g = { id: Math.random().toString(36).slice(2, 10), state, history: [], log: [U.openingLine(state)], elapsed: 0, last: Date.now(), lastPlay: null };
@@ -82,6 +84,8 @@
     if (!g || seat < 0) return;
     if (a.type === 'again') { if (g.state.phase === 'over') startGame(); return; }
     if (a.type === 'offer') { offer(seat, a.card); return; }
+    if (a.type === 'join') { act({ type: 'join', player: seat, card: a.card }); return; } // 여럿이 동시에 누르므로 번호는 보지 않는다
+    if (a.type === 'strike' || a.type === 'caught') return; // 큰 화면만 할 수 있는 일
     // 옛 화면을 보고 누른 것이면 새 상태만 다시 보낸다 (그사이 동료가 카드를 보탰거나 거둔 경우 등)
     if (seat !== g.state.turn || a.rev !== rev) { refresh(); return; }
     const { rev: _, seat: __, ...action } = a;
@@ -101,12 +105,13 @@
     let result;
     try { result = E.apply(g.state, action); } catch { refresh(); return; }
     const now = Date.now();
-    g.history.push({ state: g.state, log: g.log, elapsed: g.elapsed, lastPlay: g.lastPlay });
+    if (!U.quiet(action)) g.history.push({ state: g.state, log: g.log, elapsed: g.elapsed, lastPlay: g.lastPlay });
+    if (action.type === 'cancel') g.history.pop(); // 준비하기 전과 똑같으므로
     if (g.history.length > 100) g.history.shift();
     if (now - g.last < 300000) g.elapsed += (now - g.last) / 1000;
     g.last = now;
     g.state = result.state;
-    g.log = [...g.log, U.logLine(g.state, action, result.events)];
+    if (result.events.some((e) => e.type !== 'team')) g.log = [...g.log, U.logLine(g.state, action, result.events)];
     g.lastPlay = U.lastPlayOf(result.events, g.lastPlay);
     save(); refresh();
     const dmg = result.events.find((e) => e.type === 'damage');
@@ -125,13 +130,14 @@
   // ---------- 보내고 그리기 ----------
   function refresh() {
     rev++;
+    count3.watch(!!g && E.teamReady(g.state));
     if (g) {
       // 상황이 바뀌어 더는 보탤 수 없게 된 카드는 내려놓는다
       const ok = E.assistOptions(g.state);
       offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
     }
     const pub = g
-      ? S.publicView(g.state, { rev, test, game: g.id, offers, open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
+      ? S.publicView(g.state, { rev, test, game: g.id, count: count3.word(), offers, open: seats.map((_, i) => i).filter((i) => !isOnline(i)), elapsed: Math.round(g.elapsed) })
       : { rev, lobby: true, test, count, names, open: seats.map((_, i) => i).filter((i) => !seats[i]) };
     const hands = {};
     for (const uid of Object.keys(members)) {
@@ -156,7 +162,7 @@
     if (g) {
       root.SE_MAIN.game('stage');
       root.SE_STAGE.render($('stage'), {
-        state: g.state, config: CONFIG, plan: null, last: g.lastPlay, canUndo: g.history.length > 0, big: true,
+        state: g.state, config: CONFIG, plan: null, last: g.lastPlay, canUndo: g.history.length > 0, big: true, count: count3.word(),
         offers, online: seats.map((_, i) => isOnline(i)), needHelp: S.needHelp(g.state),
       });
       return;
@@ -181,6 +187,7 @@
   }
 
   function close() {
+    count3.stop();
     store.del(SAVE_KEY);
     net.close();
     net = null; g = null; room = null;
@@ -194,6 +201,7 @@
       'host-start': startGame,
       'host-close': close,
       undo,
+      caught: () => act({ type: 'caught' }),
       again: startGame,
       menu: () => U.openDialog(`<h2>메뉴</h2><p class="room-code">방 번호 <b>${room}</b></p>
         <button type="button" class="side" data-do="rules">규칙</button>

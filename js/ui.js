@@ -49,6 +49,9 @@
       case 'counter': return `적의 반격 ${e.attack}!`;
       case 'defend': return `${who} ${e.cards.length ? `${e.cards.length}장으로` : '카드 없이'} 막았다.${helpText(state, e.assists)}`;
       case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
+      case 'strike': return `<b>합체 공격!</b> ${e.picks.map((h) => `${name(h.player)} <b>${cardName(h.card)}</b>`).join(', ')}.`;
+      case 'steal': return `간식 도둑이 ${name(e.player)}의 카드 1장을 훔쳤다!`;
+      case 'caught': return '들켰다! 적의 공격력 +1.';
       case 'over': return e.result === 'win' ? '원정 성공!' : '원정 실패.';
       default: return '';
     }
@@ -65,9 +68,35 @@
     const find = (type) => events.find((e) => e.type === type);
     const play = find('play');
     if (play) return { cards: play.cards, suit: play.suit, assists: play.assists, heal: (find('heal') || {}).count, draw: ((find('draw') || {}).draws || []).length };
+    const strike = find('strike');
+    if (strike) return { cards: strike.picks.map((p) => p.card), team: true };
     return find('pass') ? { pass: true } : prev;
   }
   const openingLine = (state) => ({ lines: [`${esc(josa(state.players[state.turn].name, '이', '가'))} 먼저 시작한다.`] });
+
+  // 합체 공격: 고르고 거두는 일은 되돌리기와 기록에 남기지 않는다 (되돌리면 준비하기 전으로)
+  const quiet = (action) => ['join', 'cancel', 'strike'].includes(action.type);
+  /** 모두 고르면 "하나, 둘, 셋!"을 세고 한꺼번에 낸다. onStep 은 숫자가 바뀔 때마다 */
+  function countdown(onStep, onStrike) {
+    let timer = 0; let n = 0;
+    const stop = () => { clearTimeout(timer); timer = 0; n = 0; };
+    const step = () => {
+      if (n === 3) { stop(); onStrike(); return; }
+      n++; onStep();
+      if (timer) timer = setTimeout(step, 900);
+    };
+    return {
+      stop,
+      watch(ready) { if (!ready) stop(); else if (!timer) timer = setTimeout(step, 600); },
+      word: () => ['', '하나', '둘', '셋!'][n],
+    };
+  }
+
+  /** 한 기기로 여러 손패를 볼 때: 합체 공격 카드를 아직 안 고른 다음 사람 */
+  const nextPicker = (state, from) => {
+    const left = state.team.need.filter((i) => !state.team.cards[i]);
+    return left.find((i) => i > from) ?? left[0] ?? state.turn;
+  };
 
   // ---------- 창 ----------
   function openDialog(html) {
@@ -118,6 +147,14 @@
         ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 된다')}
         ${row('revive', '부활', `모두 합쳐 ${CONFIG.reviveTokens}번. 못 막을 때 손패를 새로 뽑는다`)}
       </ul>
+      <h3>왁자지껄</h3>
+      <ul class="guide">
+        ${row('talk', '의논하기', '말은 마음껏, 숫자만 금지! 비유로 힌트 주기')}
+        ${row('team', '합체 공격', `한 판에 ${CONFIG.teamAttacks}번. 자기 차례에 시작하면 모두 속성 카드 1장씩 골라 “하나, 둘, 셋!”에 함께 낸다. 상성만 계산하고, 반격은 차례인 사람이 받는다`)}
+      </ul>
+      <h3>장난꾸러기</h3>
+      <p class="fine">적 ${CONFIG.pranks.count}명에게 숨어 있다. 그 적을 물리치면 사라진다. 말 규칙을 어기면 큰 화면의 “들켰다!”를 눌러 적 공격력 +1</p>
+      <ul class="guide">${Object.entries(CONFIG.pranks.list).map(([id, p]) => row(id, p.name, p.text)).join('')}</ul>
       <h3>상성</h3>${wheel()}
       <h3>카드</h3>
       <ul class="guide">
@@ -141,5 +178,5 @@
   document.addEventListener('visibilitychange', () => { if (lock) keepAwake(); });
 
   root.SE_ESC = esc;
-  root.SE_UI = { $, esc, josa, store, logLine, lastPlayOf, openingLine, openDialog, closeDialog, closeButton, showJobs, showLog, showRules, resultHtml, keepAwake };
+  root.SE_UI = { $, esc, josa, store, quiet, countdown, nextPicker, logLine, lastPlayOf, openingLine, openDialog, closeDialog, closeButton, showJobs, showLog, showRules, resultHtml, keepAwake };
 })(globalThis);

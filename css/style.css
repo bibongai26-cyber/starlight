@@ -318,6 +318,27 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
   .big .monster, .big .minion .monster, .big .boss .monster { height: 32dvh; max-width: 84vw; }
 }
 
+/* ---------- 합체 공격과 장난꾸러기 ---------- */
+.shout { position: absolute; z-index: 3; inset: 0; display: grid; place-items: center; font: 800 clamp(80px, 34dvh, 330px)/1 var(--display); color: #fff; -webkit-text-stroke: .1em #1b0805; paint-order: stroke fill; animation: pop .85s ease-out; pointer-events: none; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } 30% { transform: scale(1.12); opacity: 1; } 60% { transform: scale(1); } }
+.count-word { font-size: 1.5em; }
+.mini.back { background: var(--brass); color: #21180b; }
+.tabs .done::after { content: '✓'; position: absolute; top: 2px; left: 5px; font: 800 15px/1.2 var(--text); color: #a8e08a; }
+.last > .icon { font-size: 24px; color: var(--brass); }
+.sign { position: absolute; z-index: 1; top: 10px; right: 10px; width: min(46%, 190px); padding: 8px; display: grid; gap: 4px; justify-items: center; text-align: center; border-radius: 6px; font-size: 14px; line-height: 1.35; background: radial-gradient(#f3ead4, #d9c9a4); color: var(--ink); box-shadow: inset 0 0 0 2px #f3ead4, inset 0 0 0 3.5px #8d6222, 0 4px 10px #0009; }
+.sign.new { animation: deal .4s ease-out; }
+.sign > .icon { font-size: 34px; color: #7f1d1a; } .sign b { font: 800 1.1em/1.3 var(--display); }
+.sign button { width: 100%; min-height: 36px; border-radius: 5px; font: 800 1.05em var(--display); display: flex; justify-content: center; align-items: center; gap: 8px; background: #7f1d1a; color: #fff; }
+.sign button span { display: inline-flex; align-items: center; } .sign button:disabled { opacity: .45; }
+.big .sign { top: 3dvh; right: 2.2vw; width: clamp(200px, 21vw, 400px); padding: 2dvh 1.2vw; gap: 1.2dvh; font-size: clamp(15px, 2.7dvh, 27px); }
+.big .sign > .icon { font-size: clamp(40px, 9dvh, 92px); } .big .sign button { min-height: 6.4dvh; }
+.big .last > .icon { font-size: clamp(22px, 4dvh, 42px); }
+@media (max-width: 700px) { .big .sign { width: 46%; padding: 8px; font-size: 14px; top: 7dvh; } }
+@media (max-width: 899px) { /* 한 기기로 할 때: 적을 가리지 않게 작게 */
+  .stage:not(.big) .sign { top: 2px; right: 6px; width: 116px; padding: 6px; font-size: 12px; line-height: 1.25; } .stage:not(.big) .sign > .icon { display: none; } .stage:not(.big) .sign button { min-height: 32px; }
+  .stage:not(.big) .piles { top: 4px; gap: 7px; }
+}
+
 /* ---------- 각자의 기기: 손패만 (휴대폰 세로, 태블릿 가로·세로) ---------- */
 .game.only-hand { grid-template: minmax(0, 1fr) / minmax(0, 1fr); height: 100dvh; }
 .hand.full { border: 0; padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); gap: 10px; min-height: 0; transition: background .3s; }

@@ -68,7 +68,7 @@ function bestNext(s) {
 function score(s) {
   if (s.result === 'win') return 1e6;
   if (s.result === 'lose') return -1e6;
-  let v = s.reviveTokens * 45;
+  let v = s.reviveTokens * 45 + s.teamTokens * 24;
   s.enemies.forEach((e, i) => {
     v += 1.35 * (e.maxHp - Math.max(0, e.hp));
     if (e.outcome) v += 14 + (e.outcome === 'recruited' ? 8 : 0);
@@ -99,6 +99,33 @@ function withAssists(s, item) {
   return best;
 }
 
+// 합체 공격: 사람마다 1장. 가끔 실수하는 사람은 서로 맞추지 못하고 아무거나 낸다
+const strike = (s, picks) => {
+  let t = E.apply(s, { type: 'team' }).state;
+  for (const { player, card } of picks) t = E.apply(t, { type: 'join', player, card: card.id }).state;
+  return E.apply(t, { type: 'strike' }).state;
+};
+function teamPicks(s, rnd, slip) {
+  const options = s.players.map((p, player) => p.hand.filter((card) => E.teamCard(s, player, card)).map((card) => ({ player, card, cost: worth(card) }))).filter((l) => l.length);
+  const { hp } = E.enemyOf(s);
+  const power = (picks) => E.teamDamage(s, picks.map((p) => p.card));
+  let list = [[]];
+  for (const o of options) list = list.flatMap((l) => (rnd() < slip ? [[...l, o[Math.floor(rnd() * o.length)]]] : o.map((x) => [...l, x])));
+  let best = null; let kill = null; let exact = null;
+  const cost = (l) => l.reduce((n, x) => n + x.cost, 0);
+  for (const l of list) {
+    const d = power(l); const k = cost(l);
+    if (d === hp && (!exact || k < exact.k)) exact = { l, k };
+    if (d >= hp && (!kill || k < kill.k)) kill = { l, k };
+    if (!best || d * 1.3 - k > best.k) best = { l, k: d * 1.3 - k };
+  }
+  return [exact, kill, best].filter(Boolean).map((x) => x.l);
+}
+function valueAfter(t) {
+  const end = t.phase === 'defend' ? E.apply(t, bestDefense(t)).state : t;
+  return score(end) - (end.phase === 'crisis' ? 60 : 0);
+}
+
 function choose(s, rnd, slip) {
   if (s.phase === 'crisis') return { type: 'revive' };
   if (s.phase === 'scout') return { type: 'arrange', order: E.scouted(s).sort((a, b) => worth(b) - worth(a)).map((c) => c.id) };
@@ -122,6 +149,8 @@ function choose(s, rnd, slip) {
   if (job === 'alchemist') hand.forEach((c) => then({ type: 'brew', card: c.id }, 1));
   if (job === 'gambler') then({ type: 'gamble' }, 3);
 
+  if (E.canTeam(s)) for (const picks of teamPicks(blind, rnd, slip)) options.push({ a: { type: 'strike', picks }, v: valueAfter(strike(blind, picks)) });
+
   options.sort((x, y) => y.v - x.v);
   const ranked = [...options.slice(0, 6).map((o) => withAssists(blind, o)), ...options.slice(6)].sort((x, y) => y.v - x.v);
   // 정찰병: 보급으로 뽑기 직전에 순서를 정한다
@@ -133,7 +162,13 @@ function choose(s, rnd, slip) {
 function playOne(config, players, seed, slip, jobs) {
   const rnd = mulberry(seed * 7919 + 13);
   let s = E.createGame(config, { players, seed, jobs });
-  while (s.phase !== 'over') s = E.apply(s, choose(s, rnd, slip)).state;
+  let turn = -1;
+  while (s.phase !== 'over') {
+    // 말 규칙은 네 차례에 한 번쯤 들킨다고 본다
+    if (s.stats.turns !== turn) { turn = s.stats.turns; if (E.canCatch(s) && s.phase === 'play' && rnd() < 0.25) s = E.apply(s, { type: 'caught' }).state; }
+    const a = choose(s, rnd, slip);
+    if (a.type === 'strike') s = strike(s, a.picks); else s = E.apply(s, a).state;
+  }
   return s;
 }
 function run(config, players, games, slip, jobs, from = 0) {

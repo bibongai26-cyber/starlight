@@ -4,6 +4,7 @@
  * view.all 은 테스트 플레이: 각자의 기기 화면에서 모든 자리를 번갈아 봅니다. */
 (function (root) {
   const E = root.SE_ENGINE;
+  const S = root.SE_SYNC;
   const { icon, thumb } = root.SE_ART;
   // 직접 쓰는 능력의 버튼 글자
   const ABILITY = { mage: '변환', shaman: '저주', commander: '전달', scout: '정찰', alchemist: '교환', gambler: '도박' };
@@ -42,7 +43,6 @@
   // 다른 사람 차례에 내 기기에 보이는 말
   function waitingHtml(view) {
     const { state, viewer, offers } = view;
-    if (!view.online) return '';
     if (state.phase === 'over') return `<p>${state.result === 'win' ? '원정 성공!' : '원정 실패'}</p>`;
     if (offers.some((o) => o.player === viewer)) return `<p>${icon('ally')} 보태는 중</p>`;
     const canHelp = state.players[viewer].hand.some((c) => c.kind === 'ally') && !state.assisted.includes(viewer);
@@ -52,6 +52,11 @@
 
   function promptHtml(view, mine) {
     const { state, plan, picked, mode } = view;
+    if (view.count) return `<p class="count-word">${view.count}</p>`;
+    if (state.phase === 'team') {
+      if (!state.team.need.includes(view.viewer)) return `<p>${icon('team')} 낼 카드가 없다. 응원하자!</p>`;
+      return state.team.cards[view.viewer] ? `<p>${icon('team')} 모두 고르기를 기다리는 중</p>` : `<p class="good">${icon('team')} 합체 공격! 한 장 고르기</p>`;
+    }
     if (!mine) return waitingHtml(view);
     const hand = state.players[state.turn].hand;
     const enemy = E.enemyOf(state);
@@ -65,7 +70,7 @@
     if (mode === 'give') return '<p>누구에게 줄까?</p>';
     if (mode === 'mage') return suitPicker(view, view.suit);
     if (mode === 'shaman') return suitPicker(view, null, enemy.suit);
-    if (!plan) return view.online ? '<p class="good">내 차례!</p>' : '';
+    if (!plan) return '<p class="good">내 차례!</p>';
     if (plan.error) return picked.length > 1 ? '<p>함께 낼 수 없는 카드</p>' : '';
     if (plan.skill) return `<p>${view.config.skills[plan.skill].name}: 다음 사람 정하기</p>`;
 
@@ -76,23 +81,16 @@
     return out + `<span class="versus">${chip('attack', plan.counter, left < plan.counter ? 'bad' : '', '반격')}${chip('defense', left, '', '남는 방어')}</span>`;
   }
 
-  // 동료 카드. 온라인: 동료들이 자기 기기에서 보탠 카드를 보여 주기만 함. 한 기기와 테스트 플레이: 대신 눌러 줌
+  // 카드 아래 줄: 동료들이 자기 손패에서 보탠 카드를 보여 주기만 한다. 비어 있으면 도둑맞은 카드
+  const small = (card) => `${card.value ? `<b>${card.value}</b>` : ''}${icon(card.effect || card.skill || card.suit)}`;
   function assistHtml(view, mine) {
-    const { state, helpers, plan, mode } = view;
-    if (view.online && !view.all) {
-      const list = mine ? view.offers : [];
-      return `<div class="assists">${list.length ? icon('ally') : ''}${list.map(({ player, card }) => `<span class="${card.suit ? `suit-${card.suit}` : 'aid'}">${card.value ? `<b>${card.value}</b>` : ''}${icon(card.effect || card.suit)}<span>${root.SE_ESC(state.players[player].name)}</span></span>`).join('')}</div>`;
+    const { state, viewer } = view;
+    const list = mine ? view.offers : [];
+    const lost = state.stolen;
+    if (!list.length && lost && lost.player === viewer && lost.card) {
+      return `<div class="assists">${icon('thief')}<span class="${lost.card.suit ? `suit-${lost.card.suit}` : 'aid'}">${small(lost.card)}</span><p>훔쳐 갔다!</p></div>`;
     }
-    const options = mine && !mode ? E.assistOptions(state) : [];
-    if (!options.length) return '<div class="assists"></div>'; // 자리를 남겨 화면이 출렁이지 않게
-    const off = !view.online && state.phase === 'play' && (!plan || plan.damage === undefined);
-    return `<div class="assists" role="group" aria-label="동료 카드 보태기">${icon('ally')}${options.map(({ player, card }) => {
-      const on = view.online ? view.offers.some((o) => o.card.id === card.id) : helpers.some((h) => h.card === card.id);
-      const name = root.SE_ESC(state.players[player].name);
-      const what = card.effect ? view.config.effects[card.effect].name : `${view.config.suits[card.suit].name} ${card.value}`;
-      return `<button type="button" class="${card.suit ? `suit-${card.suit}` : 'aid'}" data-assist="${card.id}" data-player="${player}" aria-pressed="${on}" ${off ? 'disabled' : ''}
-        aria-label="${name}의 동료 카드 ${what}">${card.value ? `<b>${card.value}</b>` : ''}${icon(card.effect || card.suit)}<span>${name}</span></button>`;
-    }).join('')}</div>`;
+    return `<div class="assists">${list.length ? icon('ally') : ''}${list.map(({ player, card }) => `<span class="${card.suit ? `suit-${card.suit}` : 'aid'}">${small(card)}<span>${root.SE_ESC(state.players[player].name)}</span></span>`).join('')}</div>`;
   }
 
   const people = (state, filter, attr) => `<div class="choices">${state.players.map((p, i) => (filter(i) ? { p, i } : null)).filter(Boolean)
@@ -102,6 +100,7 @@
     const { state, plan, picked, mode, suit } = view;
     const me = state.players[state.turn];
     if (view.online && state.phase === 'over') return '<button type="button" class="main" data-do="again">새 게임</button>';
+    if (state.phase === 'team') return mine ? '<button type="button" class="side wide" data-do="cancel">그만두기</button>' : '';
     if (view.online && !view.all && !mine) return '';
     if (!mine) return `<button type="button" class="main" data-do="follow">${root.SE_ESC(me.name)} 차례로</button>`;
     if (state.phase === 'chooseNext') return people(state, () => true, 'data-next');
@@ -118,12 +117,13 @@
       const chosen = me.job === 'mage' ? plan && plan.damage !== undefined : NEEDS_ONE.includes(me.job) ? picked.length === 1 : true;
       ability = `<button type="button" class="ability ${suit ? `suit-${suit}` : ''}" data-do="ability" aria-pressed="${!!mode}" ${E.canUseAbility(state) && chosen ? '' : 'disabled'} title="${view.config.jobs[me.job].text}">${icon(suit || me.job)}<small>${ABILITY[me.job]}</small></button>`;
     }
-    return `${ability}<button type="button" class="main" data-do="play" ${plan && !plan.error ? '' : 'disabled'}>내기</button>
+    const team = state.teamTokens ? `<button type="button" class="ability" data-do="team" ${(state.canTeam === undefined ? E.canTeam(state) : state.canTeam) && !mode ? '' : 'disabled'} aria-label="합체 공격, ${state.teamTokens}번 남음">${icon('team')}<small>합체 ${state.teamTokens}</small></button>` : '';
+    return `${ability}${team}<button type="button" class="main" data-do="play" ${plan && !plan.error ? '' : 'disabled'}>내기</button>
       <button type="button" class="side" data-do="pass" ${E.canPass(state) ? '' : 'disabled'}>패스</button>`;
   }
 
   const tabsHtml = (view) => `<div class="tabs" role="group" aria-label="손패 볼 사람">
-      ${view.state.players.map((p, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === view.viewer}" class="${i === view.state.turn ? 'now' : ''}"
+      ${view.state.players.map((p, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === view.viewer}" class="${i === view.state.turn ? 'now' : ''} ${S.teamDone(view.state).includes(i) ? 'done' : ''}"
         aria-label="${root.SE_ESC(p.name)} ${p.job ? view.config.jobs[p.job].name : ''} ${p.hand.length}장">${p.job ? icon(p.job) : ''}<span>${root.SE_ESC(p.name)}</span><small>${p.hand.length}</small></button>`).join('')}
     </div>`;
 
@@ -142,21 +142,22 @@
     const canPick = mine && ['play', 'defend', 'scout'].includes(state.phase) && !['give', 'shaman'].includes(view.mode);
     // 동료 카드는 자기 차례에 낼 수 없지만, 지휘관과 연금술사는 능력으로 고를 수 있다
     const allyOk = state.phase === 'play' && NEEDS_ONE.includes(state.players[state.turn].job) && E.canUseAbility(state);
-    // 온라인: 다른 사람이 내거나 막을 때 내 동료 카드를 눌러 보탠다
-    const canOffer = view.online && !mine && ['play', 'defend'].includes(state.phase) && !state.assisted.includes(viewer);
-    const offered = view.online ? view.offers.filter((o) => o.player === viewer).map((o) => o.card.id) : [];
+    // 다른 사람이 내거나 막을 때 내 동료 카드를 눌러 보탠다. 보태기는 자기 손패에서만 할 수 있다
+    const canOffer = !mine && ['play', 'defend'].includes(state.phase) && !state.assisted.includes(viewer);
+    const offered = view.offers.filter((o) => o.player === viewer).map((o) => o.card.id);
+    const team = state.phase === 'team' ? state.team : null;
     const cards = scouting ? E.scouted(state) : state.players[viewer].hand;
     const n = Math.max(cards.length, 1);
-    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${mine && view.online ? 'myturn' : ''} ${view.waiting ? 'waiting' : ''}`;
+    el.className = `hand ${view.online ? 'full' : ''} ${view.all ? 'all' : ''} ${(mine || (team && team.need.includes(viewer) && !team.cards[viewer])) && view.online ? 'myturn' : ''} ${view.waiting ? 'waiting' : ''}`;
     el.innerHTML = `
       ${view.online ? meHtml(view) : ''}${!view.online || view.all ? tabsHtml(view) : ''}
       <div class="prompt" aria-live="polite">${promptHtml(view, mine)}</div>
       <div class="cards" style="--n:${Math.max(4, state.rules.handLimit)};--tall:${n <= 3 ? n : Math.ceil(n / 2)};--wide:${Math.max(4, n)}">
         ${cards.map((c) => {
-          const on = mine ? picked.includes(c.id) : offered.includes(c.id);
+          const on = team ? team.cards[viewer] === c.id : mine ? picked.includes(c.id) : offered.includes(c.id);
           return cardHtml(c, view, {
-            picked: on, enabled: canOffer ? c.kind === 'ally' : canPick && (scouting || E.usable(c) || allyOk),
-            order: scouting && on ? picked.indexOf(c.id) + 1 : 0, suit: mine && on ? suit : null,
+            picked: on, enabled: team ? E.teamCard(state, viewer, c) : canOffer ? c.kind === 'ally' : canPick && (scouting || E.usable(c) || allyOk),
+            order: scouting && on ? picked.indexOf(c.id) + 1 : 0, suit: mine && on && !team ? suit : null,
           });
         }).join('')}
       </div>

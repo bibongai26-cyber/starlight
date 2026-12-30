@@ -1,10 +1,12 @@
-/* 별빛 원정대 - 한 기기 모드: 전장과 손패를 한 화면에서. 인터넷 없이 혼자 시험하거나 연습할 때 */
+/* 별빛 원정대 - 한 기기 모드: 전장과 손패를 한 화면에서. 인터넷 없이 혼자 시험하거나 연습할 때
+ * 동료 카드는 위쪽 이름을 눌러 그 사람의 손패로 가서 직접 눌러야 보태진다 */
 (function (root) {
   const CONFIG = root.SE_CONFIG;
   const E = root.SE_ENGINE;
+  const S = root.SE_SYNC;
   const U = root.SE_UI;
   const { $, esc, store } = U;
-  const SAVE_KEY = 'starlight/local/v4';
+  const SAVE_KEY = 'starlight/local/v5';
   const PREF_KEY = 'starlight/setup';
 
   let state = null;
@@ -15,7 +17,9 @@
   let viewer = 0;
   let fresh = [];
   let lastPlay = null;
+  let offers = [];    // 보태겠다고 내놓은 동료 카드 [{ player, card }]
   let ctl = null;
+  const count3 = U.countdown(() => draw(), () => act({ type: 'strike' })); // 합체 공격: 하나, 둘, 셋!
 
   const saved = () => { const s = store.get(SAVE_KEY); return s && s.state && s.state.schema === E.SCHEMA && s.state.phase !== 'over' ? s : null; };
   const save = () => store.set(SAVE_KEY, { state, log, elapsed, lastPlay });
@@ -46,8 +50,9 @@
 
   function open() {
     root.SE_MAIN.game('both');
-    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: drawStage });
+    if (!ctl) ctl = root.SE_HANDCTL.create($('hand'), { onAction: act, onOffer: offer, onJoin: (card, player) => act({ type: 'join', player, card }), onTab: (i) => { viewer = i; fresh = []; draw(); }, onChange: drawStage });
     ctl.reset();
+    offers = [];
     last = Date.now();
   }
 
@@ -64,19 +69,28 @@
     open(); draw();
   }
 
+  function offer(id, player) {
+    const mine = id && E.assistOptions(state).find((h) => h.player === player && h.card.id === id);
+    offers = [...offers.filter((o) => o.player !== player), ...(mine ? [mine] : [])];
+    draw();
+  }
+
   function act(action) {
+    const skill = action.type === 'play' && (state.players[state.turn].hand.find((c) => c.id === action.cards[0]) || {}).kind === 'skill';
+    if ((action.type === 'play' && !skill) || action.type === 'defend') action.assists = offers.map((o) => ({ player: o.player, card: o.card.id }));
     let result;
     try { result = E.apply(state, action); } catch { return; } // 누를 수 없는 행동은 버튼이 막고 있음
     const now = Date.now();
-    history.push({ state, log, elapsed, lastPlay });
+    if (!U.quiet(action)) history.push({ state, log, elapsed, lastPlay });
+    if (action.type === 'cancel') history.pop();
     if (history.length > 200) history.shift();
     if (now - last < 300000) elapsed += (now - last) / 1000;
     last = now;
     const { events } = result;
     state = result.state;
-    log = [...log, U.logLine(state, action, events)];
+    if (events.some((e) => e.type !== 'team')) log = [...log, U.logLine(state, action, events)];
     lastPlay = U.lastPlayOf(events, lastPlay);
-    viewer = state.turn;
+    if (action.type === 'join') { if (action.card) viewer = U.nextPicker(state, viewer); } else if (action.type !== 'caught') viewer = state.turn; // 합체 공격은 아직 안 고른 사람 차례로
     fresh = events.some((e) => e.type === 'revive') ? state.players[viewer].hand.map((c) => c.id) : events.flatMap((e) => (e.type === 'draw' ? e.draws.map((d) => d.card.id) : []));
     ctl.reset();
     save(); draw();
@@ -89,17 +103,24 @@
     const prev = history.pop();
     if (!prev) return;
     ({ state, log, elapsed, lastPlay } = prev);
-    last = Date.now(); viewer = state.turn; fresh = [];
+    last = Date.now(); viewer = state.turn; fresh = []; offers = [];
     U.closeDialog(); ctl.reset(); save(); draw();
   }
 
-  const draw = () => ctl.set({ state, viewer, fresh }); // 손패를 그리면 onChange 로 전장도 그려진다
-  const drawStage = (plan) => root.SE_STAGE.render($('stage'), { state, config: CONFIG, plan, last: lastPlay, canUndo: history.length > 0 });
+  function draw() {
+    const ok = E.assistOptions(state);
+    offers = offers.filter((o) => ok.some((h) => h.player === o.player && h.card.id === o.card.id));
+    count3.watch(E.teamReady(state));
+    ctl.set({ state, viewer, fresh, offers, needHelp: S.needHelp(state), count: count3.word() });
+  } // 손패를 그리면 onChange 로 전장도 그려진다
+  const drawStage = (plan) => root.SE_STAGE.render($('stage'), { state, config: CONFIG, plan, last: lastPlay, canUndo: history.length > 0, count: count3.word() });
 
   root.SE_LOCAL = {
     setup, submit, resume,
     command: {
       undo,
+      caught: () => act({ type: 'caught' }),
+      home: () => { count3.stop(); root.SE_MAIN.home(); },
       again: () => { U.closeDialog(); start(state.players.length, state.players.map((p) => p.name)); },
       menu: () => U.openDialog(`<h2>메뉴</h2>
         <button type="button" class="side" data-do="rules">규칙</button>

@@ -16,6 +16,8 @@
   let seenGame = null;   // 직업 소개를 보여 준 판
   let viewer = 0;        // 지금 보는 자리
   let turn = null;       // 방금 전 차례
+  let phase = null;
+  let picked = 0;        // 합체 공격에 카드를 고른 사람 수
   let hands = {};        // 자리 → 방금 전 손패의 카드 id
   let fresh = [];        // 새로 뽑은 카드
   let ctl = null;
@@ -59,11 +61,15 @@
       fresh = newGame ? [] : priv.seats.flatMap((i) => (hands[i] ? now[i].filter((id) => !hands[i].includes(id)) : []));
       hands = now;
       const mine = priv.seats.includes(pub.turn) && pub.phase !== 'over';
-      if (newGame || pub.turn !== turn || !priv.seats.includes(viewer)) {
+      if (newGame || pub.turn !== turn || pub.phase !== phase && !pub.team || !priv.seats.includes(viewer)) {
         viewer = priv.seats.includes(pub.turn) ? pub.turn : priv.seats[0];
-        if (mine && !pub.test && turn !== null && navigator.vibrate) navigator.vibrate(80);
       }
-      turn = pub.turn;
+      const called = mine && pub.turn !== turn && turn !== null; // 내 차례가 됐거나, 합체 공격이 시작됐거나
+      if ((called || (pub.team && phase !== 'team')) && !pub.test && navigator.vibrate) navigator.vibrate(80);
+      // 테스트 플레이의 합체 공격: 한 사람이 고르면 아직 안 고른 사람 손패로
+      if (pub.test && pub.team && pub.team.done.length > picked) viewer = U.nextPicker({ team: { need: pub.team.need, cards: priv.team }, turn: pub.turn }, viewer);
+      picked = pub.team ? pub.team.done.length : 0;
+      turn = pub.turn; phase = pub.phase;
     }
     draw();
   }
@@ -79,7 +85,7 @@
   function send(body, seat) {
     if (!pub || !net) return;
     if (!net.send({ ...body, seat: seat === undefined ? viewer : seat, rev: pub.rev })) { root.SE_MAIN.notice('큰 화면과 다시 잇는 중', true); return; }
-    if (body.type !== 'offer') { // 답이 올 때까지 다시 누르지 못하게. 답이 없으면 2.5초 뒤 풀림
+    if (body.type !== 'offer' && body.type !== 'join') { // 답이 올 때까지 다시 누르지 못하게. 답이 없으면 2.5초 뒤 풀림
       clearTimeout(waiting);
       waiting = setTimeout(() => { waiting = 0; draw(); }, 2500);
       draw();
@@ -93,12 +99,12 @@
     const state = S.clientState(pub, priv);
     if (!ctl) {
       ctl = root.SE_HANDCTL.create($('hand'), {
-        online: true, onAction: send, onOffer: (card, seat) => send({ type: 'offer', card }, seat),
+        online: true, onAction: send, onOffer: (card, seat) => send({ type: 'offer', card }, seat), onJoin: (card, seat) => send({ type: 'join', card }, seat),
         onTab: (i) => { viewer = i; fresh = []; draw(); },
       });
     }
     root.SE_MAIN.game('hand');
-    ctl.set({ state, viewer, all: pub.test, offers: pub.offers, needHelp: pub.needHelp, waiting: !!waiting, fresh });
+    ctl.set({ state, viewer, all: pub.test, offers: pub.offers, needHelp: pub.needHelp, count: pub.count, waiting: !!waiting, fresh });
     if (seenGame !== pub.game) { seenGame = pub.game; U.showJobs(pub.test ? state.players : [state.players[viewer]], true); }
   }
 

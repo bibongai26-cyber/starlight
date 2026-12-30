@@ -13,10 +13,16 @@
     return E.guardValue(state.players[state.turn].hand) + E.defenseBonus(state, state.turn) < E.counterOf(state);
   }
 
+  /** 합체 공격에 낼 카드를 이미 고른 사람들 */
+  const teamDone = (state) => (state.team ? state.team.done || state.team.need.filter((i) => state.team.cards[i]) : []);
+
   function publicView(state, extra) {
-    const { rules, enemyIndex, turn, phase, crisis, passStreak, stunned, assisted, reviveTokens, result, stats, schema } = state;
+    const { rules, enemyIndex, turn, phase, crisis, passStreak, stunned, assisted, reviveTokens, teamTokens, result, stats, schema } = state;
     return {
-      ...extra, schema, rules, enemyIndex, turn, phase, crisis, passStreak, stunned, assisted, reviveTokens, result, stats,
+      ...extra, schema, rules, enemyIndex, turn, phase, crisis, passStreak, stunned, assisted, reviveTokens, teamTokens, result, stats,
+      canTeam: E.canTeam(state),
+      team: state.team && { need: state.team.need, done: teamDone(state) }, // 누가 골랐는지만. 무슨 카드인지는 비밀
+      stolen: state.stolen && { player: state.stolen.player },
       players: state.players.map((p) => ({ name: p.name, job: p.job, used: p.used, count: p.hand.length })),
       deck: state.deck.length, discard: state.discard.length,
       enemies: state.enemies.map((e, i) => (i <= enemyIndex ? e : { tier: e.tier, tierName: e.tierName, outcome: null })),
@@ -25,7 +31,12 @@
   }
 
   function privateView(state, seats) {
-    return { seats, hands: Object.fromEntries(seats.map((i) => [i, state.players[i].hand])), scout: seats.includes(state.turn) ? E.scouted(state) : [] };
+    const mine = (i) => seats.includes(Number(i));
+    return {
+      seats, team: state.team ? Object.fromEntries(Object.entries(state.team.cards).filter(([i]) => mine(i))) : {},
+      stolen: state.stolen && mine(state.stolen.player) ? state.stolen : null,
+      hands: Object.fromEntries(seats.map((i) => [i, state.players[i].hand])), scout: seats.includes(state.turn) ? E.scouted(state) : [],
+    };
   }
 
   const unknown = (n) => Array.from({ length: Math.max(0, n) }, (_, i) => ({ id: `?${i}`, kind: 'hidden', suit: null, value: 0 }));
@@ -34,6 +45,8 @@
     const offers = pub.offers || [];
     return {
       ...pub, played: [],
+      team: pub.team && { ...pub.team, cards: priv.team },
+      stolen: priv.stolen || pub.stolen,
       deck: [...priv.scout, ...unknown(pub.deck - priv.scout.length)],
       discard: unknown(pub.discard),
       players: pub.players.map((p, i) => {
@@ -44,7 +57,7 @@
     };
   }
 
-  const api = { publicView, privateView, clientState, needHelp };
+  const api = { publicView, privateView, clientState, needHelp, teamDone };
   root.SE_SYNC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

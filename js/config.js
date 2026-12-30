@@ -4,7 +4,7 @@
  */
 (function (root) {
   const CONFIG = {
-    version: '0.6.0',
+    version: '0.7.0',
 
     // 속성. beats: 이 속성이 이기는 속성 (물 > 불 > 바람 > 땅 > 전기 > 물)
     suits: {
@@ -56,6 +56,21 @@
     },
     defaultPlayers: 4,
     reviveTokens: 1,      // 부활 토큰 수 (팀 전체 공용)
+
+    // 합체 공격: 한 판에 쓸 수 있는 횟수. 모두 속성 카드 1장씩 동시에 낸다
+    teamAttacks: 2,
+
+    // 장난꾸러기: 한 판에 count명의 적(첫 적과 마왕 빼고)에게 무작위로 붙고, 그 적을 물리치면 끝난다
+    // talk 는 사람이 지키는 규칙. 어기면 큰 화면의 "들켰다!"를 눌러 그 적의 공격력 +1 (적마다 maxCaught번까지)
+    pranks: {
+      count: 2, maxCaught: 3,
+      list: {
+        witch: { name: '침묵의 마녀',        text: '말 금지! 몸짓으로만', talk: true },
+        clown: { name: '거꾸로 광대',        text: '뭐든지 반대로 말하기!', talk: true },
+        golem: { name: '메아리 골렘',        text: '앞사람의 기술 이름을 따라 외치고, 내 기술 이름 짓기!', talk: true },
+        thief: { name: '간식 도둑 고블린',   text: '차례마다 누군가의 카드 1장을 훔친다!' },
+      },
+    },
 
     // 직업: 시작할 때 겹치지 않게 무작위로 받습니다. active 는 직접 쓰는 능력
     jobs: {
