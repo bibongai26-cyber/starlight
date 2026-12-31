@@ -16,8 +16,7 @@
  *        assists 동료들이 보태는 동료 카드(한 사람이 한 차례에 1장), suit 마법사가 바꾼 속성
  *   { type:'pass' }
  *   { type:'defend', cards:[id], assists? }
- *        별빛은 다른 카드와 함께 낼 수 있다
- *   { type:'chooseNext', player }        별빛 카드 뒤 다음 차례 지정
+ *        별빛은 낼 때도 막을 때도 다른 카드와 함께 낼 수 있다. 낼 때는 반격 없이, 막을 때는 공격을 모두 막고 다음 사람 차례로
  *   { type:'taunt', player }             도발: 이번 반격을 받을 사람 지정
  *   { type:'revive' }                    부활 토큰 사용
  *   { type:'give', card, player }        지휘관
@@ -30,13 +29,13 @@
  *       → { type:'strike' }              모두 골랐으면 한꺼번에 내기   { type:'cancel' } 그만두기
  *   { type:'rest', player, pick }        쉼터에서 고르기. pick: 'hand' | 'skill' | 'token', null 이면 거두기. 모두 고르면 바로 떠난다
  *
- * phase: play | team | defend | taunt | chooseNext | scout | rest | crisis | over
+ * phase: play | team | defend | taunt | scout | rest | crisis | over
  * 반격은 언제나 defend 로 먼저 막아 본다. 모두 힘을 모아도 못 막는 반격이면 막는 순간 쓰러지고(crisis) 부활한다
  * 연격으로 이어서 내는 중이면 phase 는 play, state.combo 는 true. 이때의 pass 는 "그만 내기"이고 바로 반격을 받는다
  * 합체 방어는 막은 만큼 이번 반격을 줄인다(state.blocked). 다 막았으면 다음 차례로, 남았으면 defend 로 돌아가 평소처럼 막는다
  */
 (function (root) {
-  const SCHEMA = 9;
+  const SCHEMA = 10;
 
   // ---------- 난수 (state.rng에 저장되어 같은 시드면 같은 판) ----------
   function rand(state) {
@@ -142,7 +141,7 @@
       turn: 0, phase: 'play', crisis: null, passStreak: 0,
       extra: 0,            // 연격: 이번 차례에 더 낼 수 있는 횟수
       combo: false,        // 연격으로 이어서 내는 중
-      free: false,         // 별빛: 이번 차례는 반격 없이 다음 사람을 고른다
+      free: false,         // 별빛: 이번 차례는 반격 없이 다음 사람에게 넘어간다
       taunted: false,      // 도발: 이번 반격을 받을 사람을 고른다
       back: null,          // 도발로 남이 막는 중이면, 원래 차례였던 사람
       blocked: 0,          // 합체 방어로 이번 반격에서 이미 막아 낸 만큼
@@ -185,6 +184,7 @@
   const isSkill = (card) => card.kind === 'skill';
   const SOLO = ['wild'];                                         // 혼자 낼 수 있는 스킬. 나머지는 다른 카드에 얹어야 한다
   const starter = (card) => usable(card) && (!isSkill(card) || SOLO.includes(card.skill)); // 이 카드만으로도 낼 수 있는지
+  const isStar = (card) => card.skill === 'wild';                 // 별빛: 막을 때 내면 공격을 모두 막는다
   const guardValue = (cards) => sum(cards.filter(usable));        // 막는 데 쓸 수 있는 합
 
   const jobRule = (state, player, job) => (state.players[player].job === job ? state.rules.jobs[job] : null);
@@ -325,12 +325,12 @@
     const total = sum(cards) + helpers.reduce((n, h) => n + h.value, 0);
     return {
       total, times, active: Object.keys(EFFECT).filter((e) => times[e]),
-      heal: times.heal ? times.heal * (total + (jobRule(state, state.turn, 'cleric') || { bonus: 0 }).bonus) : 0,
+      heal: (times.heal || 0) * total,
       counter: Math.max(0, counterOf(state) - state.rules.weaken * (times.weaken || 0)),
     };
   }
 
-  /** 막기 예상: { got 방어 합, counter 막아야 할 공격, ok, active, heal, total } */
+  /** 막기 예상: { got 방어 합, counter 막아야 할 공격, star 별빛으로 모두 막는지, ok, active, heal, total } */
   function defensePlan(state, ids, assists) {
     const cards = pick(state.players[state.turn].hand, ids);
     if (!cards.every(usable)) fail('내 동료 카드로는 막을 수 없어요.');
@@ -341,13 +341,14 @@
     fx.total = guard;
     if (fx.times.heal) fx.heal += fx.times.heal * sum(cards);
     const got = guard + defenseBonus(state, state.turn);
-    return { ...fx, got, ok: got >= fx.counter, helpers };
+    const star = cards.some(isStar);
+    return { ...fx, got, star, ok: star || got >= fx.counter, helpers };
   }
 
   /** 손패를 다 쓰고 동료들이 모두 도우면 막을 수 있는지 */
   function canDefend(state) {
     const mine = state.players[state.turn].hand.filter(usable);
-    if (sum(mine) + defenseBonus(state, state.turn) >= counterOf(state)) return true;
+    if (mine.some(isStar) || sum(mine) + defenseBonus(state, state.turn) >= counterOf(state)) return true;
     const ids = mine.map((c) => c.id);
     // 사람마다 쓸모 있는 카드만: 가장 큰 숫자와 약화
     const byPlayer = new Map();
@@ -421,11 +422,11 @@
 
   const nextPlayer = (state) => ((state.back === null ? state.turn : state.back) + 1) % state.players.length;
 
-  // 낼 만큼 냈으니 반격 차례. 별빛이면 반격이 없고, 도발이면 받을 사람부터 고른다
+  // 낼 만큼 냈으니 반격 차례. 별빛이면 반격 없이 다음 차례로, 도발이면 받을 사람부터 고른다
   function counterAttack(state, events) {
     state.extra = 0;
     state.combo = false;
-    if (state.free) { state.phase = 'chooseNext'; return; }
+    if (state.free) { startTurn(state, nextPlayer(state), events); return; }
     if (state.taunted && counterOf(state) > 0) { state.phase = 'taunt'; return; }
     takeCounter(state, events);
   }
@@ -572,8 +573,7 @@
   function nextEnemy(state, events) {
     state.enemyIndex++;
     events.push({ type: 'enemy', enemy: enemyOf(state).name });
-    if (state.free) state.phase = 'chooseNext'; // 별빛과 함께 물리쳤으면 새 적과 싸울 사람을 고른다
-    else startTurn(state, state.turn, events);  // 같은 사람이 이어서
+    startTurn(state, state.free ? nextPlayer(state) : state.turn, events); // 같은 사람이 이어서. 별빛과 함께 물리쳤으면 다음 사람
   }
 
   // 뽑기 더미에서, 비었으면 버린 더미에서 무작위로 한 장. 버린 더미에서 왔으면 참
@@ -657,18 +657,13 @@
         const cards = pick(me.hand, action.cards);
         me.hand = me.hand.filter((c) => !cards.includes(c));
         const helped = takeHelpers(state, plan.helpers);
-        events.push({ type: 'defend', player: state.turn, cards, assists: plan.helpers.map(({ player, card }) => ({ player, card })), broken: !plan.ok });
+        events.push({ type: 'defend', player: state.turn, cards, assists: plan.helpers.map(({ player, card }) => ({ player, card })), broken: !plan.ok, star: plan.star });
         for (const e of plan.active) EFFECT[e](state, plan, events);
         state.discard.push(...cards, ...helped);
         if (plan.ok) startTurn(state, nextPlayer(state), events);
         else enterCrisis(state, 'counter', events); // 온 힘을 다했지만 쓰러졌다
         break;
       }
-      case 'chooseNext':
-        need('chooseNext');
-        if (!state.players[action.player]) fail('없는 사람이에요.');
-        startTurn(state, action.player, events);
-        break;
       case 'taunt':
         need('taunt');
         if (!state.players[action.player]) fail('없는 사람이에요.');
@@ -689,9 +684,10 @@
         let picked = 0;
         while (me.hand.length < limit && state.deck.length + state.discard.length) if (drawAny(state, state.turn)) picked++;
         const count = me.hand.length;
-        // 다른 사람들도 기운을 얻는다: 다음 사람부터 한 장씩, 손패가 가득 찬 사람은 빼고
+        // 다른 사람들도 기운을 얻는다: 다음 사람부터 한 장씩, 손패가 가득 찬 사람은 빼고. 원정대에 성직자가 있으면 더 많이
+        const each = state.players.some((p) => p.job === 'cleric') ? state.rules.jobs.cleric.draw : state.rules.reviveDraw;
         const draws = [];
-        for (let i = 0; i < state.rules.reviveDraw * (state.players.length - 1) && state.deck.length + state.discard.length; i++) {
+        for (let i = 0; i < each * (state.players.length - 1) && state.deck.length + state.discard.length; i++) {
           const player = (state.turn + 1 + (i % (state.players.length - 1))) % state.players.length;
           const { hand } = state.players[player];
           if (hand.length >= limit) continue;
@@ -801,7 +797,7 @@
 
   const api = {
     SCHEMA, createGame, apply, preview, defensePlan, canDefend, playError, assistOptions, assistCard, isSkill, canPass, canUseAbility, canReceive, abilityReady,
-    affinity, defenseBonus, guardValue, usable, scouted, canTeam, teamCard, teamReady, teamDamage, teamDamagePart, teamBlock, teamBlockPart, suitsOf, enemyOf, attackOf, counterOf, sum,
+    affinity, defenseBonus, guardValue, isStar, usable, scouted, canTeam, teamCard, teamReady, teamDamage, teamDamagePart, teamBlock, teamBlockPart, suitsOf, enemyOf, attackOf, counterOf, sum,
   };
   root.SE_ENGINE = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

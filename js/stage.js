@@ -68,7 +68,7 @@
       team: `합체 ${state.team && state.team.block ? '방어' : '공격'}! 한 장씩 고르기`,
       defend: short ? `<span class="bad">아직 모자라다!${E.canTeam(state) ? ' 합체로 막아 볼까?' : ''}</span>` : needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : state.back === null ? '반격이 온다!' : `${name}, 대신 막아라!`,
       taunt: '도발! 반격을 누가 받을까?',
-      chooseNext: '다음은 누구?', scout: `${name} 정찰 중`,
+      scout: `${name} 정찰 중`,
       rest: '쉼터! 하나씩 고르기',
       crisis: `<span class="bad">${state.crisis === 'counter' ? `${name} 쓰러졌다!` : `${name}, 낼 카드가 없다!`}</span>`,
       over: state.result === 'win' ? '원정 성공' : '원정 실패',

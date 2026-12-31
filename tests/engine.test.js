@@ -133,11 +133,11 @@ test('쉼터: 뽑기 더미가 모자라면 버린 더미에서, 토큰 반 개�
   assert.equal(fall(play(g, g.players[0].hand.slice(0, 1))).result, 'lose');
 });
 
-test('별빛과 함께 중간보스를 물리치면, 쉼터 뒤에 싸울 사람을 고름', () => {
+test('별빛과 함께 중간보스를 물리치면, 쉼터 뒤에 다음 사람 차례', () => {
   let g = play(setup({ hands: [[c('earth', 9), wild()], [], [], []], hp: 5, enemyIndex: 4 }), [c('earth', 9), wild()]);
   assert.equal(g.phase, 'rest');
   for (const player of [0, 1, 2, 3]) g = E.apply(g, { type: 'rest', player, pick: 'token' }).state;
-  assert.equal(g.phase, 'chooseNext'); assert.equal(g.reviveTokens, 3);
+  assert.equal(g.phase, 'play'); assert.equal(g.turn, 1); assert.equal(g.reviveTokens, 3);
 });
 
 test('막을 수 없는 반격: 바로 쓰러지지 않고, 동료의 도움까지 받아 막아 본 뒤에 쓰러짐', () => {
@@ -268,25 +268,35 @@ test('연격과 도발을 함께: 다 낸 뒤에 받을 사람을 고름', () =>
   g = play(g, c('earth', 2)); assert.equal(g.phase, 'taunt');
 });
 
-test('별빛: 반격 없이 다음 차례 지정', () => {
+test('별빛: 반격 없이 바로 다음 차례', () => {
   let g = play(setup({ hands: [[wild(), c('fire', 2)], [], [], [c('earth', 2)]] }), wild());
-  assert.equal(g.phase, 'chooseNext'); assert.equal(foe(g).hp, 15);
-  g = E.apply(g, { type: 'chooseNext', player: 3 }).state;
-  assert.equal(g.turn, 3); assert.equal(g.phase, 'play');
+  assert.equal(g.phase, 'play'); assert.equal(foe(g).hp, 15); assert.equal(g.turn, 1); assert.equal(g.free, false);
 });
 
-test('별빛과 다른 카드를 함께: 피해와 효과는 그대로, 반격 없이 다음 차례 지정', () => {
+test('별빛과 다른 카드를 함께: 피해와 효과는 그대로, 반격 없이 바로 다음 차례', () => {
   const hands = [[wild(), c('earth', 10), s('earth', 4, 'weaken'), s('fire', 4, 'combo'), c('fire', 2)], [ally('earth', 3)], [], []];
   const g = setup({ hands, hp: 30 });
   const p = E.preview(g, ['wild-1', 'n-earth-10']); assert.equal(p.damage, 10); assert.equal(p.skill, 'wild');
   let r = play(g, [wild(), c('earth', 10)], { assists: [{ player: 1, card: 'a-earth' }] });
-  assert.equal(foe(r).hp, 17); assert.equal(r.phase, 'chooseNext'); assert.equal(r.players[0].hand.length, 3);
-  assert.equal(E.apply(r, { type: 'chooseNext', player: 2 }).state.turn, 2);
+  assert.equal(foe(r).hp, 17); assert.equal(r.phase, 'play'); assert.equal(r.turn, 1); assert.equal(r.players[0].hand.length, 3);
   r = play(g, [s('earth', 4), wild(), s('fire', 4)]); // 연격까지: 한 번 더 내고 나서 다음 사람
   assert.equal(foe(r).weakened, 3); assert.equal(r.combo, true);
-  r = play(r, c('earth', 10)); assert.equal(r.phase, 'chooseNext');
+  assert.equal(r.turn, 0); r = play(r, c('earth', 10)); assert.equal(r.phase, 'play'); assert.equal(r.turn, 1);
   const kill = play(setup({ hands, hp: 10 }), [wild(), c('earth', 10)]);
-  assert.equal(kill.enemyIndex, 1); assert.equal(kill.enemies[0].outcome, 'recruited'); assert.equal(kill.phase, 'chooseNext', '물리쳐도 다음 사람을 고름');
+  assert.equal(kill.enemyIndex, 1); assert.equal(kill.enemies[0].outcome, 'recruited'); assert.equal(kill.turn, 1, '물리쳐도 다음 사람 차례');
+});
+
+test('별빛으로 막기: 공격을 모두 지우고 다음 차례로. 혼자도, 다른 카드나 동료 카드와 함께도', () => {
+  const start = () => { const g = setup({ hands: [[c('earth', 2), wild(), c('fire', 3)], [ally('fire', 2)], [], []], hp: 40 }); foe(g).baseAtk = 99; return play(g, c('earth', 2)); };
+  const g = start(); assert.equal(g.phase, 'defend'); assert.equal(E.canDefend(g), true);
+  assert.equal(E.defensePlan(g, ['wild-1']).star, true); assert.equal(E.defensePlan(g, ['n-fire-3']).ok, false);
+  for (const [cards, assists, left] of [[['wild-1'], [], 1], [['n-fire-3', 'wild-1'], [], 0], [['wild-1'], [{ player: 1, card: 'a-fire' }], 1]]) {
+    const { state: r, events } = E.apply(g, { type: 'defend', cards, assists });
+    assert.equal(events[0].star, true); assert.equal(events[0].broken, false);
+    assert.equal(r.phase, 'play'); assert.equal(r.turn, 1); assert.equal(r.players[0].hand.length, left); assert.ok(ids(r.discard).includes('wild-1')); assert.equal(r.reviveTokens, g.reviveTokens);
+  }
+  let t = play(setup({ hands: [[s('earth', 4, 'taunt')], [], [wild()], []], suit: 'earth', hp: 40 }), s('earth', 4)); // 도발로 대신 막는 사람도
+  t = E.apply(E.apply(t, { type: 'taunt', player: 2 }).state, { type: 'defend', cards: ['wild-1'] }).state; assert.equal(t.turn, 1);
 });
 
 test('무지개: 함께 낸 카드가 모두 유리해짐. 혼자는 못 냄', () => {
@@ -396,10 +406,10 @@ test('포섭한 적 카드는 큰 숫자의 일반 카드', () => {
   assert.deepEqual(p.active, []); assert.equal(p.damage, 15);
 });
 
-test('방어: 모자라면 거부, 스킬 카드는 0, 버린 뒤 다음 사람', () => {
-  let g = setup({ hands: [[c('earth', 2), c('fire', 7), c('fire', 4), wild()]] });
+test('방어: 모자라면 거부, 별빛 말고 스킬 카드는 0, 버린 뒤 다음 사람', () => {
+  let g = setup({ hands: [[c('earth', 2), c('fire', 7), c('fire', 4), skill('rainbow')]] });
   g = play(g, c('earth', 2));
-  assert.throws(() => E.apply(g, { type: 'defend', cards: ['n-fire-4', 'wild-1'] }));
+  assert.throws(() => E.apply(g, { type: 'defend', cards: ['n-fire-4', 'rainbow'] }));
   g = E.apply(g, { type: 'defend', cards: ['n-fire-7'] }).state;
   assert.equal(g.turn, 1); assert.deepEqual(ids(g.discard), ['n-fire-7']);
 });
@@ -482,8 +492,12 @@ test('기사와 수호자: 막을 때 방어 추가', () => {
 });
 
 test('성직자, 도적', () => {
-  const discard = many('earth', 2, 3, 4, 5, 6, 7, 8);
-  assert.equal(play(setup({ hands: [[s('fire', 3, 'heal'), c('fire', 10)]], discard, jobs: JOB('cleric') }), s('fire', 3, 'heal')).deck.length, 5);
+  // 누가 부활하든 동료들이 2장씩. 손패가 가득 차면 거기까지. 성직자가 쓰러져도 마찬가지
+  const hands = [[c('earth', 2), c('fire', 3)], many('water', 2, 3, 4, 5), [c('water', 7)], []];
+  for (const jobs of [[null, null, 'cleric', null], JOB('cleric')]) {
+    const g = E.apply(fall(play(setup({ hands, jobs, deck: [...many('wind', 2, 3, 4, 5, 6, 7, 8, 9), ...many('electric', 2, 3, 4)] }), c('earth', 2))), { type: 'revive' }).state;
+    assert.deepEqual(g.players.map((p) => p.hand.length), [5, 5, 3, 2]);
+  }
   for (const [hp, want] of [[8, 'recruited'], [6, 'recruited'], [5, 'defeated']]) {
     assert.equal(play(setup({ hands: [[c('earth', 8), c('fire', 2)]], suit: 'water', hp, jobs: JOB('rogue') }), c('earth', 8)).enemies[0].outcome, want);
   }
@@ -760,7 +774,7 @@ test('무작위 3000판: 원본이 안 바뀌고, 카드가 사라지거나 늘�
         if (!assists) { assists = any(sets); fell++; }
         if (assists.length) helped++;
         a = { type: 'defend', cards: chosen, assists };
-      } else if (g.phase === 'chooseNext' || g.phase === 'taunt') { a = { type: g.phase, player: Math.floor(r() * n) }; if (g.phase === 'taunt') taunted++; }
+      } else if (g.phase === 'taunt') { a = { type: 'taunt', player: Math.floor(r() * n) }; taunted++; }
       else if (g.phase === 'scout') a = { type: 'arrange', order: ids(E.scouted(g)).reverse() };
       else a = { type: 'revive' };
       const before = i % 50 === 0 ? JSON.stringify(g) : null;

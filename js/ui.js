@@ -51,8 +51,8 @@
       case 'enemy': return `다음 적은 <b>${esc(e.enemy)}</b>.`;
       case 'noCounter': return '적은 반격하지 못했다.';
       case 'counter': return `적의 반격 ${e.attack}!`;
-      case 'defend': return `${who} ${e.cards.length ? `${e.cards.length}장으로` : '카드 없이'} ${e.broken ? '버텼지만 쓰러졌다.' : '막았다.'}${helpText(state, e.assists)}`;
-      case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.draws.length ? ` ${e.draws.map((d) => name(d.player)).join(', ')}도 1장씩.` : ''}${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
+      case 'defend': return `${who} ${e.cards.length ? `${e.cards.length}장으로` : '카드 없이'} ${e.broken ? '버텼지만 쓰러졌다.' : e.star ? '막았다. <b>별빛</b>이 공격을 모두 지웠다!' : '막았다.'}${helpText(state, e.assists)}`;
+      case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.draws.length ? ` ${[...new Set(e.draws.map((d) => d.player))].map(name).join(', ')}도 ${Math.max(...e.draws.map((d) => e.draws.filter((x) => x.player === d.player).length))}장씩.` : ''}${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
       case 'strike': return `<b>합체 공격!</b> ${e.picks.map((h) => `${name(h.player)} <b>${cardName(h.card)}</b>`).join(', ')}.`;
       case 'wall': return `<b>합체 방어!</b> ${e.picks.map((h) => `${name(h.player)} <b>${cardName(h.card)}</b>`).join(', ')}. ${e.amount}만큼 막았다.${e.left ? ` 남은 공격 ${e.left}.` : ''}`;
       case 'steal': return `간식 도둑이 ${name(e.player)}의 카드 1장을 훔쳤다!`;
@@ -64,9 +64,8 @@
   }
 
   /** 엔진 결과를 기록 한 줄로 */
-  function logLine(state, action, events) {
+  function logLine(state, events) {
     const lines = events.map((e) => describe(state, e)).filter(Boolean);
-    if (action.type === 'chooseNext') lines.unshift(`다음 차례는 <b>${esc(state.players[action.player].name)}</b>!`);
     return { lines };
   }
   /** 전장에 보여 줄 "방금 낸 카드". 낸 것이 없으면 이전 값을 그대로 */

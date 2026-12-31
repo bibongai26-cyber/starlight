@@ -358,12 +358,12 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 @media (min-aspect-ratio: 1/1) { /* 태블릿 가로: 한 줄로 */
   .hand.full { padding: 16px 28px 20px; }
   .full .cards { --gap: 14px; --cols: var(--wide); }
-  .full .card { max-width: 200px; height: min(46dvh, 330px); }
+  .full .card { max-width: 200px; height: min(46dvh - 12px, 330px); }
   .full .actions { justify-content: center; } .full .actions .main { max-width: 560px; }
   .full .prompt { font-size: 25px; } .full .prompt .chip, .full .prompt .chip .icon { font-size: 31px; }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 460px) { /* 휴대폰 가로 */
-  .hand.full { padding: 8px 24px 10px; gap: 4px; } .full .cards { padding: 12px 0; } .full .card { height: 38dvh; }
+  .hand.full { padding: 8px 24px 10px; gap: 4px; } .full .cards { padding: 12px 0; } .full .card { height: 32dvh; }
   .full .prompt { height: 36px; } .full .actions, .full .actions .main, .full .actions .side { min-height: 48px; }
 }
 @media (min-width: 700px) and (max-aspect-ratio: 1/1) { .full .card { max-width: 210px; height: clamp(180px, 25dvh, 300px); } }
@@ -371,9 +371,9 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 /* 테스트 플레이: 자리 고르는 줄이 하나 더 있어 가로 화면에서는 낮게 */
 @media (min-aspect-ratio: 1/1) {
   .all .tabs button { min-height: 44px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 8px; } .all .tabs small { position: static; } .all .tabs .icon { font-size: 24px; }
-  .all .card { height: min(40dvh, 330px); }
+  .all .card { height: min(40dvh - 26px, 330px); }
 }
-@media (min-aspect-ratio: 1/1) and (max-height: 460px) { .all .tabs button { min-height: 32px; } .all .tabs .icon { font-size: 18px; } .all .card { height: 30dvh; } .all .assists { height: 34px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 460px) { .all .tabs button { min-height: 32px; } .all .tabs .icon { font-size: 18px; } .all .card { height: 22dvh; } .all .assists { height: 34px; } }
 
 /* ---------- 첫 화면과 대기실 ---------- */
 .two { display: grid; gap: 1px; padding: 12px 18px; text-align: center; } .two small { font: 14px/1.3 var(--text); opacity: .85; }
@@ -477,3 +477,12 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 /* 혼자 막기 모자랄 때: 합체 방어 단추가 밝아진다 */
 .ability.call:not(:disabled) { background: linear-gradient(#e2b866, #b98434); color: #21180b; animation: lit 1s ease-in-out infinite alternate; }
 .atk small { font: 500 .42em/1 var(--text); color: #b4c3c2; text-decoration: line-through; margin-left: .2em; }
+
+/* 고른 카드의 추가 효과 이름과 설명 */
+.about { min-height: 40px; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; align-items: center; gap: 2px 14px; font-size: 15px; line-height: 1.25; color: #e9dcc0; }
+.about p { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; } .about b { font-weight: 800; color: var(--brass); } .about .icon { font-size: 19px; }
+.about.many { font-size: 13px; } .about.many .icon { font-size: 15px; }
+@media (min-aspect-ratio: 1/1) { .full .assists { height: 44px; } .full .about { min-height: 26px; font-size: 17px; } .full .about.many { font-size: 14.5px; gap: 2px 12px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 460px) { .full .assists { height: 34px; } .full .about.many { font-size: 12.5px; gap: 0 9px; } .full .about, .full .about.many { min-height: 19px; } .full .about { font-size: 14px; } .full .about .icon { font-size: 16px; } }
+@media (min-width: 700px) and (max-aspect-ratio: 1/1) { .full .about { font-size: 19px; } .full .about .icon { font-size: 23px; } }
+@media (max-aspect-ratio: 1/1) and (max-width: 500px) { .all .card { height: clamp(96px, 22dvh - 18px, 250px); } .all .cards { gap: 12px var(--gap); } .full .about.many { font-size: 12.5px; } }

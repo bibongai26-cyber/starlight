@@ -56,7 +56,7 @@
       const focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset : {};
       root.SE_HAND.render(el, { ...v, config: CONFIG, online: !!opt.online, picked, mode, suit, plan, defense });
       // 다시 그린 뒤에도 키보드 위치 유지
-      const key = ['card', 'tab', 'do', 'next', 'taunt', 'suit'].find((k) => focus[k] !== undefined);
+      const key = ['card', 'tab', 'do', 'taunt', 'suit'].find((k) => focus[k] !== undefined);
       if (key) { const b = el.querySelector(`button[data-${key}="${focus[key]}"]`); if (b) b.focus({ preventScroll: true }); }
       if (opt.onChange) opt.onChange(plan);
     }
@@ -107,7 +107,6 @@
       if (d.card) pickCard(d.card);
       else if (d.tab !== undefined) opt.onTab(Number(d.tab));
       else if (d.rest) { if (!v.state.show) opt.onRest(v.state.rest.picks[v.viewer] === d.rest ? null : d.rest, v.viewer); }
-      else if (d.next !== undefined) act({ type: 'chooseNext', player: Number(d.next) });
       else if (d.taunt !== undefined) act({ type: 'taunt', player: Number(d.taunt) });
       else if (d.give !== undefined) act({ type: 'give', card: picked[0], player: Number(d.give) });
       else if (d.suit && mode === 'shaman') act({ type: 'hex', suit: d.suit });

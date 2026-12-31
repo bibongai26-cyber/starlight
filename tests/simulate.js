@@ -51,7 +51,7 @@ function bestDefense(s) {
     for (const o of own) {
       const total = o.sum + size;
       const need = Math.max(0, atk - (fx.weaken || 0) * s.rules.weaken);
-      if (o.sum + got < need) continue;
+      if (o.sum + got < need && !o.set.some(E.isStar)) continue;
       const gain = Math.min((fx.weaken || 0) * s.rules.weaken, atk) * 1.6 + (fx.draw || 0) * Math.min(room, s.deck.length) * 1.4 + (fx.heal ? Math.min(total, s.discard.length) * 0.7 : 0);
       const c = o.cost + cost - gain;
       if (!best || c < best.c) best = { c, a: { type: 'defend', cards: o.set.map((x) => x.id), assists: help.map((h) => ({ player: h.player, card: h.card.id })) } };
@@ -91,11 +91,6 @@ function chooseDefense(s, rnd, slip) {
   for (const picks of blockPicks(s, rnd, slip)) { const v = worthOf(afterBlock(s, picks)); if (v > best.v) best = { a: { type: 'strike', picks }, v }; }
   return best.a;
 }
-function bestNext(s) {
-  let who = 0; let most = -1;
-  s.players.forEach((p, i) => { const v = E.guardValue(p.hand); if (v > most) { most = v; who = i; } });
-  return { type: 'chooseNext', player: who };
-}
 function score(s) {
   if (s.result === 'win') return 1e6;
   if (s.result === 'lose') return -1e6;
@@ -119,7 +114,7 @@ function settle(t, deep) {
     const next = [{ type: 'pass' }, ...(deep ? [] : sets(t).map((x) => ({ type: 'play', cards: x.map((c) => c.id) })))];
     return Math.max(...next.map((a) => settle(E.apply(t, a).state, true)));
   }
-  return score(t) - (t.phase === 'crisis' ? 60 : 0) + (t.phase === 'chooseNext' ? 2 : 0);
+  return score(t) - (t.phase === 'crisis' ? 60 : 0);
 }
 const value = (s, a) => settle(E.apply(s, a).state);
 const bestPlay = (s) => sets(s).reduce((best, x) => Math.max(best, value(s, { type: 'play', cards: x.map((c) => c.id) })), -1e7);
@@ -177,7 +172,6 @@ function choose(s, rnd, slip) {
   if (s.phase === 'crisis') return { type: 'revive' };
   if (s.phase === 'scout') return { type: 'arrange', order: E.scouted(s).sort((a, b) => worth(b) - worth(a)).map((c) => c.id) };
   if (s.phase === 'defend') return chooseDefense(s, rnd, slip);
-  if (s.phase === 'chooseNext') return bestNext(s);
   if (s.phase === 'taunt') return bestTaunt(s);
   const blind = { ...s, deck: s.deck.slice() }; // 뽑기 순서는 모르는 것으로
   for (let i = blind.deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [blind.deck[i], blind.deck[j]] = [blind.deck[j], blind.deck[i]]; }

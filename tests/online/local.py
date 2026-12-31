@@ -9,11 +9,12 @@ if(s.phase==='rest'){const l=b('[data-rest]').filter(x=>x.getAttribute('aria-pre
 if(s.phase==='team'){if(s.team.cards[v]||!s.team.need.includes(v))return null;return{k:s.team.block?'합체 방어':'합체 공격',q:'.card:not([disabled])'}}
 if(v!==s.turn)return{k:'차례로',q:'[data-do=follow]'};
 if(s.phase==='crisis')return{k:'부활',q:'[data-do=revive]'};if(s.phase==='scout')return{k:'정찰',q:'[data-do=arrange]'};
-if(s.phase==='chooseNext')return{k:'별빛',q:'[data-next]'};if(s.phase==='taunt')return{k:'도발',q:'[data-taunt]'};
+if(s.phase==='taunt')return{k:'도발',q:'[data-taunt]'};
 if(b('[data-do=team]').length&&(s.phase==='defend'||Math.random()<.1))return{k:'합체 시작',q:'[data-do=team]'};
 const own=s.players[v].hand.filter(E.usable);
-if(s.phase==='defend'&&E.canDefend(s)&&!E.defensePlan(s,own.map(c=>c.id)).ok){const free=E.assistOptions(s).filter(h=>!c.offers.some(o=>o.player===h.player)&&h.card.effect!=='draw'&&h.card.effect!=='heal');if(free.length)return{k:'보태기',tab:free[0].player,card:free[0].card.id}}
-if(s.phase==='defend'){const set=[];for(const x of own.sort((a,b)=>b.value-a.value)){if(E.defensePlan(s,set).ok)break;set.push(x.id)}return{k:'막기',cards:set,q:'[data-do=defend]'}}
+if(s.phase==='defend'&&E.canDefend(s)&&!E.defensePlan(s,own.map(c=>c.id)).ok){const by={};for(const h of E.assistOptions(s))(by[h.player]=by[h.player]||[]).push({player:h.player,card:h.card.id});
+let l=[[]];for(const o of Object.values(by))l=l.flatMap(x=>[x,...o.map(h=>[...x,h])]);const all=own.map(c=>c.id),win=l.find(x=>E.defensePlan(s,all,x).ok)||[],h=win.find(x=>!c.offers.some(o=>o.player===x.player));if(h)return{k:'보태기',tab:h.player,card:h.card}}
+if(s.phase==='defend'){const star=own.find(E.isStar);if(star&&!E.defensePlan(s,own.filter(c=>c!==star).map(c=>c.id)).ok)return{k:'별빛으로 막기',cards:[star.id],q:'[data-do=defend]'};const set=[];for(const x of own.sort((a,b)=>b.value-a.value)){if(E.defensePlan(s,set).ok)break;set.push(x.id)}return{k:'막기',cards:set,q:'[data-do=defend]'}}
 const n=own.filter(c=>c.kind!=='skill'),k=own.find(c=>c.kind==='skill');if(!n.length)return b('[data-do=pass]').length?{k:'패스',q:'[data-do=pass]'}:{k:'별빛만',cards:[k.id],q:'[data-do=play]'};
 const m=R(n),set=n.filter(c=>c.value===m.value).map(c=>c.id);return{k:k?'스킬 '+k.skill:'내기',cards:k?[...set,k.id]:set,q:'[data-do=play]'}}'''
 with sync_playwright() as p:

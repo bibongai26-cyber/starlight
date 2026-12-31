@@ -489,6 +489,10 @@
         await wait(340);
         if (e.broken) { await broken(S, enemy, me, cards); return; }
         const p = { x: (stageBox().left + stageBox().width / 2) * 0.6 + me.x * 0.4, y: y - 5 * u * k };
+        if (e.star) { // 별빛: 별이 쏟아지며 공격이 통째로 사라진다
+          say('star'); FX.veil(stageBox(), '#0a1530', 0.5, 1.2, 0.2); FX.meteors(stageBox(), 16); FX.rays(p.x, p.y, 'star', 60 * k, 1.3); FX.twinkle(p.x, p.y, 'star', 30, 16 * k);
+          for (let i = 0; i < 3; i++) FX.ring(p.x, p.y, 'star', (40 + i * 18) * k, { t: -i * 0.08, life: 0.9, wide: 2.2 * u });
+        }
         say('block'); quake(1.3 + (ruler(enemy) ? 1 : 0), 380);
         FX.burst(p.x, p.y, 'steel', { n: 60, speed: 100, size: 0.55, life: 0.6, type: 'streak' }); FX.burst(p.x, p.y, 'gold', { n: 26, speed: 60, size: 2, life: 0.5 });
         FX.ring(p.x, p.y, 'steel', 44 * k, { flat: 0.6 }); FX.ring(p.x, p.y, 'gold', 30 * k, { flat: 0.6, t: -0.06 });

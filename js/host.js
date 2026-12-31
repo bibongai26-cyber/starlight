@@ -135,7 +135,7 @@
     g.last = now;
     g.state = result.state;
     short = false;
-    if (result.events.some((e) => e.type !== 'team')) g.log = [...g.log, U.logLine(g.state, action, result.events)];
+    if (result.events.some((e) => e.type !== 'team')) g.log = [...g.log, U.logLine(g.state, result.events)];
     g.lastPlay = U.lastPlayOf(result.events, g.lastPlay);
     save();
     if (action.type === 'join' && action.card) sfx('ready');

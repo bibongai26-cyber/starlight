@@ -1,6 +1,7 @@
-/* 별빛 원정대 - 기기 연결 (PeerJS: 기기끼리 직접 연결)
+/* 별빛 원정대 - 기기 연결 (PeerJS: 기기끼리 직접 연결. 막히면 relay.js 의 예비 통로로)
  * 가입이나 설정이 없습니다. 큰 화면이 방 번호로 자기를 알리면, 손패 기기가 그 번호로 바로 연결합니다.
  * PeerJS 공용 서버는 서로를 찾아 줄 때만 쓰고, 게임 내용은 기기끼리 주고받습니다.
+ * 큰 화면은 두 길을 함께 열어 두고, 손패 기기는 직접 연결을 먼저 해 본 뒤 안 되면 예비 통로로 들어갑니다. 어느 길이든 그 뒤는 똑같습니다.
  * 게임 규칙은 모릅니다. 주고받는 말(t):
  *   손패 → 큰 화면  join { uid, name, want? }   act { body }   away(창이 닫힘)   bye(스스로 나감)   ping
  *   큰 화면 → 손패  view { pub, priv }          closed   replaced   ping
@@ -11,6 +12,7 @@
   const PREFIX = 'starlight-expedition-';
   const PING = 2000;     // 살아 있다는 신호 간격
   const SILENT = 6000;   // 이만큼 조용하면 끊긴 것으로 본다
+  const DIRECT = 3000;   // 직접 연결을 이만큼 기다려 보고 예비 통로도 찾는다
   const UID_KEY = 'starlight/uid';
 
   const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -43,8 +45,8 @@
   function problem(type, code) {
     const text = {
       'peer-unavailable': `${code}번 방이 없어요. 큰 화면의 번호를 확인해 주세요.`,
-      timeout: '큰 화면에 연결하지 못했어요. 같은 와이파이인지 확인해 주세요.',
-      lost: '큰 화면에 연결하지 못했어요. 같은 와이파이인지 확인해 주세요.',
+      timeout: '큰 화면에 연결하지 못했어요. 두 기기 모두 인터넷이 되는지 확인하고 다시 해 주세요.',
+      lost: '큰 화면과 연결이 끊겼어요. 다시 참가해 주세요.',
       'browser-incompatible': '이 브라우저로는 연결할 수 없어요. 크롬이나 삼성 인터넷으로 열어 주세요.',
     }[type] || '연결 서버에 닿지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
     return Object.assign(new Error(text), { type });
@@ -81,36 +83,39 @@
     let closed = false;
     const changed = () => { if (!closed) on.members(Object.fromEntries([...members].map(([uid, m]) => [uid, { name: m.name, want: m.want, at: m.at, online: m.online }]))); };
 
-    function listen(p) {
-      p.on('connection', (conn) => {
-        let uid = null;
-        const me = () => { const m = members.get(uid); return m && m.conn === conn ? m : null; };
-        conn.on('data', (raw) => {
-          const m = parse(raw);
-          if (!m || closed) return;
-          if (m.t === 'join') {
-            if (!/^[0-9a-f]{32}$/.test(m.uid)) return;
-            uid = m.uid;
-            const old = members.get(uid);
-            if (old && old.conn !== conn) { const c = old.conn; tell(c, { t: 'replaced' }); setTimeout(() => { try { c.close(); } catch { /* 이미 끊김 */ } }, 500); }
-            members.set(uid, { name: String(m.name || '').trim().slice(0, 6), want: Number.isInteger(m.want) ? m.want : undefined, at: old ? old.at : Date.now(), online: true, seen: Date.now(), conn });
-            changed();
-            return;
-          }
-          const mine = me();
-          if (!mine) return;
-          if (m.t === 'away') { gone(); return; }
-          mine.seen = Date.now();
-          if (!mine.online) { mine.online = true; changed(); }
-          if (m.t === 'act' && m.body && typeof m.body === 'object') on.action(uid, m.body);
-          else if (m.t === 'bye') { members.delete(uid); changed(); } else if (m.t === 'ping') tell(conn, { t: 'ping' });
-        });
-        const gone = () => { const mine = me(); if (mine && mine.online) { mine.online = false; changed(); } };
-        conn.on('close', gone); conn.on('error', gone);
+    // 직접 이어진 연결이든 예비 통로로 온 연결이든 똑같이 맞이한다
+    function welcome(conn) {
+      let uid = null;
+      const me = () => { const m = members.get(uid); return m && m.conn === conn ? m : null; };
+      conn.on('data', (raw) => {
+        const m = parse(raw);
+        if (!m || closed) return;
+        if (m.t === 'join') {
+          if (!/^[0-9a-f]{32}$/.test(m.uid)) return;
+          uid = m.uid;
+          const old = members.get(uid);
+          if (old && old.conn !== conn) { const c = old.conn; tell(c, { t: 'replaced' }); setTimeout(() => { try { c.close(); } catch { /* 이미 끊김 */ } }, 500); }
+          members.set(uid, { name: String(m.name || '').trim().slice(0, 6), want: Number.isInteger(m.want) ? m.want : undefined, at: old ? old.at : Date.now(), online: true, seen: Date.now(), conn });
+          changed();
+          return;
+        }
+        const mine = me();
+        if (!mine) return;
+        if (m.t === 'away') { gone(); return; }
+        mine.seen = Date.now();
+        if (!mine.online) { mine.online = true; changed(); }
+        if (m.t === 'act' && m.body && typeof m.body === 'object') on.action(uid, m.body);
+        else if (m.t === 'bye') { members.delete(uid); changed(); } else if (m.t === 'ping') tell(conn, { t: 'ping' });
       });
+      const gone = () => { const mine = me(); if (mine && mine.online) { mine.online = false; changed(); } };
+      conn.on('close', gone); conn.on('error', gone);
+    }
+    function listen(p) {
+      p.on('connection', welcome);
       p.on('error', () => {}); // 방을 연 뒤의 서버 오류는 아래 tick 이 다시 잇는다. 이미 이어진 기기와는 끊기지 않는다
     }
     listen(peer);
+    const relay = root.SE_RELAY.host(code, welcome);
 
     let last = Date.now(); let reopening = false;
     const tick = setInterval(() => {
@@ -138,7 +143,7 @@
       close() {
         closed = true; clearInterval(tick);
         for (const m of members.values()) tell(m.conn, { t: 'closed' });
-        setTimeout(() => kill(peer), 500); // 마지막 말이 전해질 시간
+        setTimeout(() => { kill(peer); relay.close(); }, 500); // 마지막 말이 전해질 시간
       },
     };
   }
@@ -149,7 +154,8 @@
   async function joinRoom(code, name, on, patient) {
     await load();
     const me = { uid: myUid(), name };
-    let peer = null; let conn = null;
+    let peer = null; let conn = null; let relay = null;
+    let detour = false;  // 지난번에 예비 통로로 이어졌는지 (그러면 다음에도 바로 찾는다)
     let live = false;    // 큰 화면과 이어져 있는지
     let seen = 0;        // 마지막으로 소식을 들은 때
     let fail = () => {}; // 지금 시도를 접고 다시 잇기
@@ -159,32 +165,36 @@
 
     const away = () => tell(conn, { t: 'away' }); // 창을 닫거나 새로고침하면 큰 화면이 바로 알게
     addEventListener('pagehide', away);
-    function stop() { over = true; live = false; removeEventListener('pagehide', away); clearTimeout(retry); clearInterval(tick); const p = peer; if (p) setTimeout(() => kill(p), 500); }
+    function stop() { over = true; live = false; removeEventListener('pagehide', away); clearTimeout(retry); clearInterval(tick); const p = peer; const r = relay; setTimeout(() => { if (p) kill(p); if (r) r.close(); }, 500); }
 
     function attempt() {
       if (over) return;
       if (peer) kill(peer);
+      if (relay) relay.close();
       live = false; conn = null;
-      const p = peer = new root.Peer(rid(), options());
-      let dead = false;
+      let dead = false; let timer = 0; let why = 'timeout';
+      const now = attempt.now = {}; // 이번 시도. 다음 시도가 시작되면 이전 것의 소식은 무시한다
+      const old = () => dead || over || attempt.now !== now;
       const giveUp = fail = (type) => {
-        if (dead || over || peer !== p) return;
-        dead = true; live = false; clearTimeout(timer);
+        if (old()) return;
+        dead = true; live = false; clearTimeout(timer); clearTimeout(second);
         if (!joined && !patient) { stop(); no(problem(type, code)); return; }
         on.link(false);
         retry = setTimeout(attempt, 1500);
       };
-      const timer = setTimeout(() => giveUp('timeout'), 12000);
-      p.on('error', (e) => { if (!live) giveUp(e.type); }); // 이어진 뒤의 서버 오류는 상관없음
-      p.on('open', () => {
-        if (dead || over || conn) return;
-        const c = conn = p.connect(PREFIX + code, { reliable: true });
-        c.on('open', () => tell(c, { t: 'join', ...me }));
+      const limit = (ms) => { clearTimeout(timer); timer = setTimeout(() => giveUp(why), ms); };
+      limit(15000);
+
+      /** 먼저 열린 길을 쓴다 */
+      function use(c, byRelay) {
+        if (old() || conn) { c.close(); return; }
+        conn = c; detour = byRelay;
+        if (byRelay) kill(p); else relay.close();
         c.on('close', () => giveUp('lost'));
         c.on('error', () => giveUp('lost'));
         c.on('data', (raw) => {
           const m = parse(raw);
-          if (!m || dead || over) return;
+          if (!m || old()) return;
           seen = Date.now();
           if (m.t === 'view') {
             clearTimeout(timer);
@@ -193,6 +203,30 @@
             on.view(m.pub, m.priv);
           } else if (m.t === 'closed' || m.t === 'replaced') { stop(); on.end(m.t); }
         });
+        tell(c, { t: 'join', ...me });
+      }
+
+      // 예비 통로: 미리 서버에 붙어 두고, 직접 연결이 늦거나 실패하면 큰 화면을 부른다
+      relay = root.SE_RELAY.guest(code, (c) => use(c, true));
+      const second = setTimeout(() => relay.hello(), detour ? 0 : DIRECT);
+
+      const p = peer = new root.Peer(rid(), options());
+      p.on('error', (e) => { // 이어진 뒤의 서버 오류는 상관없음
+        if (old() || conn) return;
+        if (e.type === 'peer-unavailable') { // 그런 방이 없음. 하던 방이면 큰 화면이 돌아오는 중일 수 있어 예비 통로까지 잠깐 본다
+          if (!joined && !patient) giveUp(e.type); else { relay.hello(); limit(3000); }
+          return;
+        }
+        if (e.type !== 'webrtc') why = e.type === 'browser-incompatible' ? 'timeout' : e.type;
+        relay.hello();
+      });
+      p.on('open', () => {
+        if (old() || conn) return;
+        const c = p.connect(PREFIX + code, { reliable: true });
+        if (!c) { relay.hello(); return; }
+        c.on('open', () => use(c, false));
+        c.on('close', () => { if (conn !== c && !old()) relay.hello(); });
+        c.on('error', () => { if (conn !== c && !old()) relay.hello(); });
       });
     }
 

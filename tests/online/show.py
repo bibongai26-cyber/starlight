@@ -3,6 +3,7 @@
 import os, re, sys, time
 from playwright.sync_api import sync_playwright
 HERE=os.path.dirname(os.path.abspath(__file__)); src=open(os.path.join(HERE,'play.py'),encoding='utf-8').read()
+RELAY=False
 exec(re.search(r'^PEER=.*?^HOOK=.*?$',src,re.S|re.M).group(0))
 URL='http://localhost:8123/starlight/'; errs=[]; bad=[]
 def check(name,ok): print(('OK  ' if ok else '실패 ')+name); ok or bad.append(name)
@@ -47,7 +48,7 @@ with sync_playwright() as p:
     for k in ('hand','token','skill','token'): g.click(f'#hand [data-rest={k}]'); g.wait_for_timeout(250)
     host.wait_for_timeout(1500); host.screenshot(path='/tmp/rest-go.png'); calm(); check('쉼터에서 고른 것을 받고 다음 적으로',g.evaluate('[__v.state.enemyIndex,__v.state.reviveTokens,__v.state.rest]')==[3,1,None]); check('쉼터 소리','shelter' in host.evaluate('SE_SOUND.heard'))
     # 합체 방어: 모두 한 장씩 골라 막고, 남은 반격은 평소처럼
-    BIG="s.enemyIndex=2;const e=s.enemies[2];e.prank=null;e.hp=e.maxHp=99;e.weakened=0;s.blocked=0;s.teamTokens=2;s.players.forEach(p=>{p.job='cleric'});"
+    BIG="s.enemyIndex=2;const e=s.enemies[2];e.prank=null;e.hp=e.maxHp=99;e.weakened=0;s.blocked=0;s.teamTokens=2;s.players.forEach(p=>{p.job='rogue'});"
     def wall(atk,name):
         load(HANDS+BIG+f"e.baseAtk={atk};s.players.forEach((p,i)=>p.hand.forEach((c,j)=>{{c.value=8}}));"); play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm()
         g.click('#hand [data-do=team]'); g.wait_for_function("__v.state.phase==='team'",timeout=5000); g.wait_for_timeout(500); host.screenshot(path=f'/tmp/wall-{name}-0.png'); g.screenshot(path=f'/tmp/wall-{name}-hand.png')
@@ -63,6 +64,11 @@ with sync_playwright() as p:
     g.click('#hand [data-card=x1]'); g.click('#hand [data-card=x2]'); g.screenshot(path='/tmp/rainbow-hand.png'); check('무지개: 모두 ▲, 피해 21',g.locator('#hand .card.picked i.strong').count()==2 and '21' in g.inner_text('#hand .prompt'))
     g.click('#hand [data-do=play]'); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(900); host.screenshot(path='/tmp/rainbow-1.png'); host.wait_for_timeout(650); host.screenshot(path='/tmp/rainbow-2.png'); host.wait_for_timeout(750); host.screenshot(path='/tmp/weaken.png'); calm(); check('무지개 피해',g.evaluate('99-__v.state.enemies[2].hp')==21); check('약화',g.evaluate('SE_ENGINE.counterOf(__v.state)')==6 and {'rainbow','weaken'}<=set(host.evaluate('SE_SOUND.heard')))
     skill('boomerang'); [g.click(f'#hand [data-card={c}]') for c in ('k','x1','x2')]; g.click('#hand [data-do=play]'); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(500); host.screenshot(path='/tmp/boomerang-1.png'); host.wait_for_function("SE_SOUND.heard.filter(x=>x==='boomerang').length>1",timeout=9000); host.wait_for_timeout(380); host.screenshot(path='/tmp/boomerang-2.png'); calm(); check('부메랑: 낸 카드가 손으로',g.evaluate("__v.state.players[__v.state.turn].hand.map(c=>c.id).sort().join()")=='x1,x2,x3')
+    # 별빛: 낼 때는 반격 없이 바로 다음 사람, 막을 때는 공격을 모두 지우고 다음 사람. 고른 효과의 설명
+    skill('wild'); t=g.evaluate('__v.state.turn'); g.click('#hand [data-card=x2]'); check('약화 설명','약화' in g.inner_text('#hand .about') and '-3' in g.inner_text('#hand .about')); g.click('#hand [data-card=k]'); check('별빛 설명','반격 없이' in g.inner_text('#hand .about')); g.screenshot(path='/tmp/about.png')
+    g.click('#hand [data-do=play]'); g.wait_for_function(f"__v.state.phase==='play'&&__v.state.turn==={(t+1)%4}&&!__v.state.show",timeout=20000); check('별빛으로 내면 바로 다음 차례',g.evaluate('99-__v.state.enemies[2].hp')==11)
+    skill('wild',"e.baseAtk=99;"); t=g.evaluate('__v.state.turn'); g.click('#hand [data-card=x3]'); g.click('#hand [data-do=play]'); g.wait_for_function("__v.state.phase==='defend'&&!__v.state.show",timeout=20000); g.click('#hand [data-do=defend]'); g.wait_for_function('__v.short',timeout=5000); check('별빛이 있다고 알려 줌','별빛이 있다' in g.inner_text('#hand .prompt'))
+    g.click('#hand [data-card=k]'); g.click('#hand [data-card=x1]'); check('막을 때의 별빛 설명','모두 막' in g.inner_text('#hand .about') and '모두 막기' in g.inner_text('#hand .prompt')); g.click('#hand [data-do=defend]'); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(750); host.screenshot(path='/tmp/star-block.png'); calm(); check('별빛으로 막으면 다음 차례',g.evaluate('[__v.state.phase,__v.state.turn]')==['play',(t+1)%4] and 'star' in host.evaluate('SE_SOUND.heard'))
     # 부활: 다른 사람들도 한 장씩
     load(HANDS+BIG+"e.baseAtk=99;s.teamTokens=0;s.players.forEach((p,i)=>{if(i!==s.turn)p.hand.length=i===(s.turn+1)%4?s.rules.handLimit:2});s.players[(s.turn+1)%4].hand=all.splice(0,s.rules.handLimit);"); n0=g.evaluate('__v.state.players.map(p=>p.hand.length)'); t0=g.evaluate('__v.state.turn')
     play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm(); g.click('#hand [data-do=defend]'); g.wait_for_function('__v.short||__v.state.show',timeout=5000)

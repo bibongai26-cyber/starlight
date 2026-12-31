@@ -100,7 +100,7 @@
     last = now;
     const { events } = result;
     state = result.state;
-    if (events.some((e) => e.type !== 'team')) log = [...log, U.logLine(state, action, events)];
+    if (events.some((e) => e.type !== 'team')) log = [...log, U.logLine(state, events)];
     lastPlay = U.lastPlayOf(events, lastPlay);
     if (action.type === 'join' || (action.type === 'rest' && state.rest)) { if (action.card || action.pick) viewer = U.nextPicker(state, viewer); } else viewer = state.team && !state.team.need.includes(state.turn) ? U.nextPicker(state, state.turn) : state.turn; // 함께 고를 때는 아직 안 고른 사람 차례로
     fresh = events.flatMap((e) => ({ draw: () => e.draws.map((d) => d.card), rest: () => [...e.draws, ...e.gifts].map((d) => d.card), back: () => e.cards, revive: () => [...state.players[e.player].hand, ...e.draws.map((d) => d.card)] }[e.type] || (() => []))()).map((c) => c.id);

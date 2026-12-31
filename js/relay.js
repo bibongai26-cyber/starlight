@@ -1,0 +1,155 @@
+/* 별빛 원정대 - 예비 연결 (기기끼리 바로 이어지지 못할 때)
+ * 공유기나 통신사가 기기끼리의 연결(net.js 의 PeerJS)을 막으면, 누구나 쓰는 공용 MQTT 서버를 거쳐 주고받습니다.
+ * 두 기기가 모두 인터넷만 되면 이어집니다. 가입이나 설정이 없습니다.
+ * 내용은 기기 두 대만 아는 열쇠(ECDH → AES-GCM)로 잠가 보내므로 서버는 읽을 수 없습니다.
+ *   host(code, onConn) → { close }          큰 화면: 방 번호로 기다리기
+ *   guest(code, onOpen, onClose) → { hello, close }   손패 기기: hello() 를 부르면 큰 화면을 찾기 시작
+ * 주고받는 연결(conn)은 PeerJS 의 것과 같은 모양: open, send(글), close(), on('data' | 'close', 함수)
+ */
+(function (root) {
+  const SERVERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io:443/mqtt']; // 하나라도 되면 이어진다
+  const servers = () => root.SE_RELAY_SERVERS || SERVERS; // 시험할 때만 바꾼다
+  const topic = (code, end) => `starlight-expedition/2/${code}/${end}`;
+  const possible = () => !!(root.crypto && crypto.subtle && root.WebSocket);
+
+  const enc = new TextEncoder(); const dec = new TextDecoder();
+  const to64 = (buf) => { let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); };
+  const from64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const rid = () => to64(crypto.getRandomValues(new Uint8Array(12))).replace(/\W/g, 'x');
+
+  // ---------- MQTT 3.1.1 중 필요한 만큼만 (QoS 0) ----------
+  const str = (text) => { const b = enc.encode(text); return [b.length >> 8, b.length & 255, ...b]; };
+  function packet(head, body) {
+    const size = []; let n = body.length;
+    do { size.push((n % 128) + (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n);
+    const out = new Uint8Array(1 + size.length + body.length);
+    out[0] = head; out.set(size, 1); out.set(body, 1 + size.length);
+    return out;
+  }
+  /** 서버 하나에 붙어 있기. 끊기면 다시 붙는다. onUp: 들을 준비가 됐을 때, onText(글, 이 서버) */
+  function link(url, listen, onText, onUp, onDown) {
+    let ws = null; let up = false; let over = false; let buf = new Uint8Array(0); let again = 0; let wait = 2000;
+    const send = (bytes) => { try { if (ws && ws.readyState === 1) ws.send(bytes); } catch { /* 막 끊긴 연결 */ } };
+    const beat = setInterval(() => { if (up) send(packet(0xc0, [])); }, 30000);
+    function open() {
+      buf = new Uint8Array(0);
+      let w;
+      try { w = ws = new WebSocket(url, 'mqtt'); } catch { return; }
+      w.binaryType = 'arraybuffer';
+      w.onopen = () => send(packet(0x10, [...str('MQTT'), 4, 2, 0, 90, ...str(`se-${rid()}`)]));
+      w.onmessage = (e) => { if (e.data instanceof ArrayBuffer) read(new Uint8Array(e.data)); };
+      w.onclose = () => {
+        if (ws !== w) return;
+        const was = up; ws = null; up = false;
+        if (over) return;
+        if (was && onDown) onDown(me);
+        again = setTimeout(open, wait); wait = Math.min(wait * 2, 30000);
+      };
+    }
+    function read(more) {
+      const all = new Uint8Array(buf.length + more.length); all.set(buf); all.set(more, buf.length); buf = all;
+      for (;;) {
+        let size = 0; let i = 1; let k = 1;
+        for (;; i++) { if (i >= buf.length) return; size += (buf[i] & 127) * k; k *= 128; if (buf[i] < 128) break; if (i > 4) { ws.close(); return; } }
+        const end = i + 1 + size;
+        if (buf.length < end) return;
+        const type = buf[0] >> 4; const body = buf.slice(i + 1, end); buf = buf.slice(end);
+        if (type === 2) { if (body[1]) { ws.close(); return; } send(packet(0x82, [0, 1, ...str(listen), 0])); }
+        else if (type === 9) { up = true; wait = 2000; if (onUp) onUp(me); }
+        else if (type === 3) onText(dec.decode(body.slice(2 + body[0] * 256 + body[1])), me);
+      }
+    }
+    const me = {
+      up: () => up,
+      send(where, text) { const t = str(where); const b = enc.encode(text); const all = new Uint8Array(t.length + b.length); all.set(t); all.set(b, t.length); if (up) send(packet(0x30, all)); },
+      close() { over = true; up = false; clearInterval(beat); clearTimeout(again); const w = ws; ws = null; if (w) { try { w.send(packet(0xe0, [])); w.close(); } catch { /* 이미 끊김 */ } } },
+    };
+    open();
+    return me;
+  }
+
+  // ---------- 잠그기 ----------
+  const makeKeys = async () => { const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']); return { mine: pair.privateKey, open: to64(await crypto.subtle.exportKey('raw', pair.publicKey)) }; };
+  const share = async (mine, theirs) => crypto.subtle.deriveKey({ name: 'ECDH', public: await crypto.subtle.importKey('raw', from64(theirs), { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, mine, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const parse = (text) => { try { const m = JSON.parse(text); return m && typeof m === 'object' ? m : null; } catch { return null; } };
+
+  /** 잠근 말을 순서대로 주고받는 연결. put(보낼 묶음) 은 지금 쓰는 서버로 내보낸다 */
+  function makeConn(key, put, onEnd) {
+    const on = { data: [], close: [] };
+    const emit = (type, x) => on[type].forEach((f) => f(x));
+    let out = Promise.resolve(); let into = Promise.resolve();
+    const conn = {
+      open: true,
+      on(type, f) { if (on[type]) on[type].push(f); },
+      send(text) {
+        out = out.then(async () => {
+          const v = crypto.getRandomValues(new Uint8Array(12));
+          put({ v: to64(v), d: to64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: v }, key, enc.encode(text))) });
+        }).catch(() => {});
+      },
+      take(m) {
+        into = into.then(async () => { const text = dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: from64(m.v) }, key, from64(m.d))); if (conn.open) emit('data', text); }).catch(() => {});
+      },
+      end() { if (!conn.open) return; conn.open = false; if (onEnd) onEnd(); emit('close'); },
+      close() { out.then(() => conn.end()); },
+    };
+    return conn;
+  }
+
+  // ---------- 큰 화면 ----------
+  function host(code, onConn) {
+    if (!possible()) return { close() {} };
+    const keys = makeKeys();
+    const conns = new Map(); // 손패 기기의 번호 → { k, conn, via }
+    let turn = Promise.resolve();
+    async function hear(text, via) {
+      const m = parse(text);
+      if (!m || typeof m.c !== 'string' || !/^\w{8,24}$/.test(m.c)) return;
+      const reply = (x) => via.send(topic(code, m.c), JSON.stringify(x));
+      let one = conns.get(m.c);
+      if (m.k) { // 인사: 서로의 열쇠를 나눈다. 같은 인사가 여러 서버로 와도 연결은 하나
+        const { mine, open } = await keys;
+        if (!one || one.k !== m.k) {
+          if (conns.size > 40) conns.delete(conns.keys().next().value); // 가장 오래 조용한 것부터 잊는다
+          one = { k: m.k, via };
+          const it = one;
+          one.conn = makeConn(await share(mine, m.k), (x) => it.via.send(topic(code, m.c), JSON.stringify(x)), () => conns.delete(m.c));
+          conns.set(m.c, one);
+          onConn(one.conn);
+        }
+        reply({ k: open });
+      } else if (!one) reply({ x: 1 }); // 큰 화면이 새로고침되어 모르는 연결: 다시 인사하라고 알린다
+      else if (m.d) { one.via = via; conns.delete(m.c); conns.set(m.c, one); one.conn.take(m); } // 최근에 쓴 것을 뒤로
+    }
+    const links = servers().map((url) => link(url, topic(code, 'host'), (text, via) => { turn = turn.then(() => hear(text, via)).catch(() => {}); }));
+    return { close() { links.forEach((l) => l.close()); } };
+  }
+
+  // ---------- 손패 기기 ----------
+  function guest(code, onOpen, onClose) {
+    if (!possible()) return { hello() {}, close() {} };
+    const id = rid(); const keys = makeKeys();
+    let conn = null; let via = null; let calling = false; let over = false; let turn = Promise.resolve();
+    const call = async (l) => { const { open } = await keys; if (calling && !conn && !over) l.send(topic(code, 'host'), JSON.stringify({ c: id, k: open })); };
+    const end = () => { if (over) return; close(); if (conn) conn.end(); if (onClose) onClose(); };
+    async function hear(text, l) {
+      const m = parse(text);
+      if (!m || over) return;
+      if (m.k && !conn) { // 가장 먼저 대답한 서버만 남긴다
+        const key = await share((await keys).mine, m.k);
+        if (over || conn) return;
+        via = l; conn = makeConn(key, (x) => via.send(topic(code, 'host'), JSON.stringify({ c: id, ...x })));
+        links.filter((x) => x !== l).forEach((x) => x.close());
+        clearInterval(timer);
+        onOpen(conn);
+      } else if (m.x && conn && l === via) end();
+      else if (m.d && conn) conn.take(m);
+    }
+    const links = servers().map((url) => link(url, topic(code, id), (text, l) => { turn = turn.then(() => hear(text, l)).catch(() => {}); }, call, (l) => { if (l === via) end(); }));
+    const timer = setInterval(() => links.forEach((l) => { if (l.up()) call(l); }), 1500);
+    function close() { over = true; clearInterval(timer); links.forEach((l) => l.close()); }
+    return { hello() { if (!calling) { calling = true; links.forEach((l) => { if (l.up()) call(l); }); } }, close };
+  }
+
+  root.SE_RELAY = { host, guest };
+})(globalThis);

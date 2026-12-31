@@ -26,16 +26,16 @@ PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=
    const a=s.players[viewer].hand.filter(x=>E.assistCard(s,x));return a.length&&(c.needHelp||Math.random()<.25)?{offer:a[0].id}:null}
  if(c.all&&['play','defend'].includes(s.phase)){const free=E.assistOptions(s).filter(o=>!offers.some(q=>q.player===o.player));if(free.length&&(c.needHelp||Math.random()<.2))return{assist:free[0].card.id,tab:free[0].player}}
  const h=s.players[viewer].hand,own=h.filter(E.usable),subs=[[]];for(const x of own){for(const y of subs.slice())subs.push([...y,x])}
- if(s.phase==='chooseNext')return{next:(viewer+1)%s.players.length};
  if(s.phase==='taunt')return{taunt:Math.floor(Math.random()*s.players.length)};
  if(s.phase==='crisis')return{do:'revive'};
  if(s.phase==='scout')return{cards:E.scouted(s).map(x=>x.id).reverse(),do:'arrange'};
- if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id));if(d.ok&&(!b||E.sum(x)<b.v))b={v:E.sum(x),x}}if(b)return{cards:b.x.map(q=>q.id),do:'defend'};window.__w=(window.__wt===s.stats.turns?window.__w:0)+1;window.__wt=s.stats.turns;return (offers.length&&!c.short)||window.__w>12?{cards:own.map(q=>q.id),do:'defend',blind:1}:{wait:c.short?'short':'help'}}
+ if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id));const v=E.sum(x)+(d.star?14:0);if(d.ok&&(!b||v<b.v))b={v,x,star:d.star}}if(b)return{cards:b.x.map(q=>q.id),do:'defend',star:b.star};window.__w=(window.__wt===s.stats.turns?window.__w:0)+1;window.__wt=s.stats.turns;return (offers.length&&!c.short)||window.__w>12?{cards:own.map(q=>q.id),do:'defend',blind:1}:{wait:c.short?'short':'help'}}
  const job=s.players[viewer].job;if(E.canUseAbility(s)&&['scout','gambler'].includes(job)&&Math.random()<.5)return{do:'ability'};
  let b=null;for(const x of subs){if(!x.length||E.playError(s,x))continue;const p=E.preview(s,x.map(q=>q.id));if(p.damage===undefined)Object.assign(p,{damage:0,active:[],times:{},heal:0,counter:0});const left=E.guardValue(h.filter(q=>!x.includes(q)||p.skill==='boomerang'))+E.defenseBonus(s,s.turn);
    let v=(p.skill==='wild'?(left<E.attackOf(E.enemyOf(s))?12:-3):0)+Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.times.draw||0)*6+(p.times.combo?3:0)+(p.times.taunt?3:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&p.skill!=='wild'&&!p.times.combo&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
  return b?{cards:b.x.map(q=>q.id),do:'play'}:{do:'pass'}}'''
-PEER="globalThis.SE_PEER={host:'127.0.0.1',port:9000,path:'/',secure:false};"
+RELAY='relay' in sys.argv # 기기끼리의 직접 연결을 막고 예비 통로로만
+PEER="globalThis.SE_PEER={host:'127.0.0.1',port:9000,path:'/',secure:false"+(",config:{iceServers:[],iceTransportPolicy:'relay'}" if RELAY else '')+"};globalThis.SE_RELAY_SERVERS=['ws://127.0.0.1:8124/mqtt'];"
 HOOK=PEER+"(()=>{let r;Object.defineProperty(globalThis,'SE_HAND',{configurable:true,get:()=>r,set:x=>{const f=x.render;x.render=(el,v)=>{window.__v=v;f(el,v)};r=x}});let y;Object.defineProperty(globalThis,'SE_SYNC',{configurable:true,get:()=>y,set:x=>{const f=x.clientState;x.clientState=(a,b)=>{window.__raw={pub:a,priv:b};return f(a,b)};y=x}})})()"
 errs=[]
 with sync_playwright() as p:
@@ -97,8 +97,8 @@ with sync_playwright() as p:
             if 'assist' in a:
                 assert g.locator('#hand .assists button').count()==0, '내 차례에 동료 카드 버튼'
                 g.click(f'#hand [data-tab="{a["tab"]}"]'); g.click(f'#hand [data-card="{a["assist"]}"]'); g.wait_for_timeout(60); shot('tab',allp); g.click('#hand [data-do=follow]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
-            if 'next' in a: shot('choose',[allp[0],allp[i+1]]); g.click(f'#hand [data-next="{a["next"]}"]'); stats['별빛']=stats.get('별빛',0)+1
-            elif 'taunt' in a: shot('taunt',[allp[0],allp[i+1]]); g.click(f'#hand [data-taunt="{a["taunt"]}"]'); stats['도발']=stats.get('도발',0)+1; g.wait_for_timeout(80); shot('taunted',allp)
+            if a.get('star'): stats['별빛 막기']=stats.get('별빛 막기',0)+1
+            if 'taunt' in a: shot('taunt',[allp[0],allp[i+1]]); g.click(f'#hand [data-taunt="{a["taunt"]}"]'); stats['도발']=stats.get('도발',0)+1; g.wait_for_timeout(80); shot('taunted',allp)
             else:
                 if g.evaluate('!!__v.state.combo') and a['do']!='ability': stats['연격']=stats.get('연격',0)+1; shot('combo',allp)
                 on=set(g.evaluate("[...document.querySelectorAll('#hand [data-card][aria-pressed=true]')].map(b=>b.dataset.card)")); want=a.get('cards',[])

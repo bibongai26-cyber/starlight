@@ -11,7 +11,8 @@
   /** 차례인 사람이 혼자서는 못 막아 동료 카드가 필요한지 */
   function needHelp(state) {
     if (state.phase !== 'defend') return false;
-    return E.guardValue(state.players[state.turn].hand) + E.defenseBonus(state, state.turn) < E.counterOf(state);
+    const { hand } = state.players[state.turn];
+    return !hand.some(E.isStar) && E.guardValue(hand) + E.defenseBonus(state, state.turn) < E.counterOf(state);
   }
 
   /** 합체에 낼 카드를 이미 고른 사람들 */

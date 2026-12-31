@@ -75,10 +75,10 @@
     const minus = view.offers.some((o) => o.type === 'effect') ? '-?' : '';
     if (state.phase === 'defend') {
       const d = view.defense;
-      return `<span class="versus solo">${chip('attack', d.counter + minus, d.ok ? '' : 'bad', '막아야 할 공격')}${chip('defense', d.got + plus, d.ok ? 'good' : '', '방어')}</span>${view.short ? '<p class="bad">아직 모자라다!</p>' : ''}`;
+      if (d.star) return `${chip('attack', 0, 'good', '막아야 할 공격')}<span class="chip good">${icon('wild')}모두 막기</span>`;
+      return `<span class="versus solo">${chip('attack', d.counter + minus, d.ok ? '' : 'bad', '막아야 할 공격')}${chip('defense', d.got + plus, d.ok ? 'good' : '', '방어')}</span>${view.short ? `<p class="bad">${hand.some(E.isStar) ? '별빛이 있다!' : '아직 모자라다!'}</p>` : ''}`;
     }
     if (state.phase === 'crisis') return `<p class="bad">${state.crisis === 'counter' ? '쓰러졌다!' : '낼 카드가 없다!'}</p>`;
-    if (state.phase === 'chooseNext') return `<p>${icon('wild')} 다음은 누구?</p>`;
     if (state.phase === 'taunt') return `<p>${icon('taunt')} 반격을 누가 받을까?</p>`;
     if (state.phase === 'scout') return '<p>뽑을 순서대로 누르기</p>';
     if (mode === 'give') return '<p>누구에게 줄까?</p>';
@@ -111,6 +111,16 @@
     return `<div class="assists">${list.length ? icon('ally') : ''}${list.map(({ player, type }) => `<span class="aid"><b>${KINDS[type]}</b><span>${root.SE_ESC(state.players[player].name)}</span></span>`).join('')}</div>`;
   }
 
+  // 고른 카드의 추가 효과와 스킬: 이름과 짧은 설명. 자리는 늘 비워 두어 카드가 움직이지 않는다
+  // 막을 때는 버린 내 카드의 추가 효과가 일어나지 않으므로 별빛만 알려 준다
+  function aboutHtml(view, mine, ids) {
+    const { state, config, viewer } = view;
+    const guard = state.phase === 'defend';
+    const cards = ['play', 'defend'].includes(state.phase) && !state.show ? state.players[viewer].hand.filter((c) => ids.includes(c.id) && (!mine || !guard || E.isStar(c))) : [];
+    const list = [...new Set(cards.map((c) => c.skill || c.effect).filter(Boolean))].map((id) => [id, config.skills[id] || config.effects[id]]);
+    return `<div class="about ${list.length > 2 ? 'many' : ''}" aria-live="polite">${list.map(([id, x]) => `<p>${icon(id)}<b>${x.name}</b> ${(guard && x.guard) || x.tip}</p>`).join('')}</div>`;
+  }
+
   const people = (state, filter, attr) => `<div class="choices">${state.players.map((p, i) => (filter(i) ? { p, i } : null)).filter(Boolean)
     .map(({ p, i }) => `<button type="button" class="main" ${attr}="${i}">${p.job ? icon(p.job) : ''}${root.SE_ESC(p.name)}</button>`).join('')}</div>`;
 
@@ -136,7 +146,6 @@
     if (state.phase === 'rest') return restHtml(view);
     if (view.online && !view.all && !mine) return '';
     if (!mine) return `<button type="button" class="main" data-do="follow">${root.SE_ESC(me.name)} 차례로</button>`;
-    if (state.phase === 'chooseNext') return people(state, () => true, 'data-next');
     if (state.phase === 'taunt') return people(state, () => true, 'data-taunt');
     if (state.phase === 'crisis') return `<button type="button" class="main" data-do="revive">${icon('revive')}부활!</button>`;
     if (state.phase === 'scout') return '<button type="button" class="main" data-do="arrange">확인</button>';
@@ -194,6 +203,7 @@
           });
         }).join('')}
       </div>
+      ${aboutHtml(view, mine, mine ? picked : offered)}
       ${assistHtml(view, mine)}
       <div class="actions">${actionsHtml(view, mine)}</div>`;
   }
