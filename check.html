@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>별빛 원정대 연결 점검</title>
 <style>body{font:16px/1.6 sans-serif;max-width:640px;margin:24px auto;padding:0 16px;background:#10191c;color:#e9dcc0}li{margin:6px 0}b{color:#e2b866}</style></head>
 <body><h1>연결 점검</h1><p>이 기기의 인터넷에서 게임 연결에 쓰는 길이 열려 있는지 봅니다. 20초쯤 걸립니다.</p><ul id="out"></ul><p id="end">점검하는 중</p>
-<script src="js/relay.js?v=0.12.1"></script>
+<script src="js/relay.js?v=0.12.2"></script>
 <script>
 // 게임 화면에서는 쓰지 않는 점검용 페이지. 서버마다 붙어 자기가 보낸 말이 되돌아오는지까지 본다
 const out = document.getElementById('out');
@@ -19,6 +19,6 @@ function rtc() {
     setTimeout(() => { set(`직접 ${kinds.host || 0}, 공유기 밖 ${kinds.srflx || 0}, 중계 ${kinds.relay || 0}`); pc.close(); ok(); }, 9000);
   });
 }
-const EXTRA = ['nostr+wss://relay.snort.social', 'nostr+wss://nostr.mom', 'nostr+wss://relay.nostr.band'];
+const EXTRA = ['nostr+wss://relay.damus.io', 'nostr+wss://nos.lol']; // 게임에는 안 쓰고 견주어 보기만
 Promise.all([rtc(), ...SE_RELAY.SERVERS.map(server), ...EXTRA.map(server)]).then(() => { document.getElementById('end').textContent = '점검 끝'; });
 </script></body></html>

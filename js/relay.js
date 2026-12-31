@@ -11,7 +11,7 @@
 (function (root) {
   const SERVERS = [ // 하나라도 되면 이어진다. 되는지는 check.html 에서 볼 수 있다
     'mqtt+wss://broker.emqx.io:8084/mqtt', 'mqtt+wss://broker.hivemq.com:8884/mqtt', 'mqtt+wss://mqtt.eclipseprojects.io:443/mqtt',
-    'nostr+wss://relay.damus.io', 'nostr+wss://nos.lol', 'nostr+wss://relay.primal.net', 'nostr+wss://offchain.pub',
+    'nostr+wss://relay.primal.net', 'nostr+wss://offchain.pub', 'nostr+wss://relay.snort.social',
   ];
   const SCHNORR = 'js/vendor/schnorr.min.js';
   const WAYS = 2; // 한꺼번에 쓰는 서버 수
