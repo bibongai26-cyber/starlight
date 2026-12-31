@@ -14,7 +14,7 @@
     return E.guardValue(state.players[state.turn].hand) + E.defenseBonus(state, state.turn) < E.counterOf(state);
   }
 
-  /** 합체 공격에 낼 카드를 이미 고른 사람들 */
+  /** 합체에 낼 카드를 이미 고른 사람들 */
   const teamDone = (state) => (state.team ? state.team.done || state.team.need.filter((i) => state.team.cards[i]) : []);
 
   /** 보태겠다고 내놓은 동료 카드에서 모두에게 보일 것만: [{ player, type: 'number' | 'effect' }] */
@@ -22,12 +22,12 @@
 
   /** extra.offers 는 [{ player, card }]. 카드는 빼고 보낸다 */
   function publicView(state, extra) {
-    const { rules, enemyIndex, turn, phase, crisis, passStreak, combo, back, assisted, reviveTokens, teamTokens, result, stats, schema } = state;
+    const { rules, enemyIndex, turn, phase, crisis, passStreak, combo, back, blocked, assisted, reviveTokens, teamTokens, result, stats, schema } = state;
     return {
-      ...extra, offers: hideOffers(extra.offers || []), schema, rules, enemyIndex, turn, phase, crisis, passStreak, combo, back, assisted, reviveTokens, teamTokens, result, stats,
+      ...extra, offers: hideOffers(extra.offers || []), schema, rules, enemyIndex, turn, phase, crisis, passStreak, combo, back, blocked, assisted, reviveTokens, teamTokens, result, stats,
       canTeam: E.canTeam(state),
       rest: state.rest, // 쉼터에서 고른 것은 모두에게 보인다
-      team: state.team && { need: state.team.need, done: teamDone(state) }, // 누가 골랐는지만. 무슨 카드인지는 비밀
+      team: state.team && { block: state.team.block, need: state.team.need, done: teamDone(state) }, // 누가 골랐는지만. 무슨 카드인지는 비밀
       stolen: state.stolen && { player: state.stolen.player },
       players: state.players.map((p) => ({ name: p.name, job: p.job, used: p.used, count: p.hand.length })),
       deck: state.deck.length, discard: state.discard.length,
@@ -36,8 +36,8 @@
     };
   }
 
-  /** 이번 행동으로 손을 떠난 카드들의 id */
-  const goneCards = (events) => events.flatMap((e) => [...(e.type === 'play' || e.type === 'defend' ? [...e.cards, ...e.assists.map((h) => h.card)] : []), ...(e.type === 'strike' ? e.picks.map((h) => h.card) : [])]).map((c) => c.id);
+  /** 이번 행동으로 손을 떠난 카드들의 id. 부메랑으로 돌아올 카드도 연출이 끝날 때까지는 떠나 있다 */
+  const goneCards = (events) => events.flatMap((e) => [...(e.type === 'play' || e.type === 'defend' ? [...e.cards, ...e.assists.map((h) => h.card)] : []), ...(e.type === 'strike' || e.type === 'wall' ? e.picks.map((h) => h.card) : [])]).map((c) => c.id);
 
   /** gone: 큰 화면의 연출이 끝나기 전에 손패에서 먼저 뺄 카드 id */
   function privateView(state, seats, offers, gone) {

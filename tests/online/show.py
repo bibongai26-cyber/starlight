@@ -37,15 +37,38 @@ with sync_playwright() as p:
     load(HANDS+"const n=s.enemies.length-1;s.enemyIndex=n;s.enemies.forEach((e,i)=>{if(i<n)e.outcome='defeated'});s.enemies[n].hp=1;"); play(); host.wait_for_selector('#dialog[open]',timeout=20000); check('승리 장면 뒤 결과 창','원정 성공' in host.inner_text('#dialog')); check('승리 소리',{'defeat-boss','win','firework'}<=set(host.evaluate('SE_SOUND.heard'))); check('손패도 끝남',g.evaluate('__v.state.result')=='win'); host.screenshot(path='/tmp/win.png')
     host.click('#dialog [data-do=undo]'); calm()
     # 막아 보고 쓰러진 뒤 부활: 처음에는 부활 버튼이 없고, 막기를 누른 뒤에 나온다
-    load(HANDS+"s.enemyIndex=2;s.reviveTokens=1;const e=s.enemies[2];e.prank=null;e.hp=e.maxHp=99;e.baseAtk=99;e.shield=0;"); play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm()
+    load(HANDS+"s.enemyIndex=2;s.reviveTokens=1;const e=s.enemies[2];e.prank=null;e.hp=e.maxHp=99;e.baseAtk=99;e.weakened=0;"); play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm()
     check('못 막는 반격도 막기부터',g.locator('#hand [data-do=defend]').is_enabled() and not g.locator('#hand [data-do=revive]').count())
-    g.click('#hand [data-do=defend]'); g.wait_for_function('__v.short',timeout=5000); check('힘이 남았으면 한 번 알려 줌','모자라다' in g.inner_text('#hand .prompt') and '모자라다' in host.inner_text('.banner')); g.click('#hand [data-do=defend]'); host.wait_for_timeout(1300); host.screenshot(path='/tmp/broken.png')
+    g.click('#hand [data-do=defend]'); g.wait_for_function('__v.short',timeout=5000); check('합체 방어를 권함','합체' in host.inner_text('.banner') and g.locator('#hand .ability.call').count()==1); check('힘이 남았으면 한 번 알려 줌','모자라다' in g.inner_text('#hand .prompt') and '모자라다' in host.inner_text('.banner')); g.click('#hand [data-do=defend]'); host.wait_for_timeout(1300); host.screenshot(path='/tmp/broken.png')
     g.wait_for_selector('#hand [data-do=revive]',timeout=20000); host.wait_for_timeout(500); check('쓰러진 뒤 부활 버튼','쓰러졌다' in host.inner_text('.banner')); host.screenshot(path='/tmp/fallen.png'); g.screenshot(path='/tmp/fallen-hand.png'); check('쓰러지는 소리',{'crash','fallen'}<=set(host.evaluate('SE_SOUND.heard')))
     g.click('#hand [data-do=revive]'); calm(); check('부활',g.evaluate('__v.state.reviveTokens')==0 and g.evaluate('__v.state.phase') in ('play','defend'))
     # 쉼터: 중간보스를 물리치고 모두 고르기
     load(HANDS+"const m=s.enemies[2];s.enemyIndex=2;m.tier='fallen';m.tierName='타락자';m.rest=true;m.prank=null;m.hp=1;s.reviveTokens=0;"); play(); g.wait_for_selector('#hand [data-rest]',timeout=20000); calm(); host.screenshot(path='/tmp/rest.png'); g.screenshot(path='/tmp/rest-hand.png')
-    for k in ('hand','token','wild','token'): g.click(f'#hand [data-rest={k}]'); g.wait_for_timeout(250)
-    host.wait_for_timeout(700); host.screenshot(path='/tmp/rest-go.png'); calm(); check('쉼터에서 고른 것을 받고 다음 적으로',g.evaluate('[__v.state.enemyIndex,__v.state.reviveTokens,__v.state.rest]')==[3,1,None]); check('쉼터 소리','shelter' in host.evaluate('SE_SOUND.heard'))
+    for k in ('hand','token','skill','token'): g.click(f'#hand [data-rest={k}]'); g.wait_for_timeout(250)
+    host.wait_for_timeout(1500); host.screenshot(path='/tmp/rest-go.png'); calm(); check('쉼터에서 고른 것을 받고 다음 적으로',g.evaluate('[__v.state.enemyIndex,__v.state.reviveTokens,__v.state.rest]')==[3,1,None]); check('쉼터 소리','shelter' in host.evaluate('SE_SOUND.heard'))
+    # 합체 방어: 모두 한 장씩 골라 막고, 남은 반격은 평소처럼
+    BIG="s.enemyIndex=2;const e=s.enemies[2];e.prank=null;e.hp=e.maxHp=99;e.weakened=0;s.blocked=0;s.teamTokens=2;s.players.forEach(p=>{p.job='cleric'});"
+    def wall(atk,name):
+        load(HANDS+BIG+f"e.baseAtk={atk};s.players.forEach((p,i)=>p.hand.forEach((c,j)=>{{c.value=8}}));"); play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm()
+        g.click('#hand [data-do=team]'); g.wait_for_function("__v.state.phase==='team'",timeout=5000); g.wait_for_timeout(500); host.screenshot(path=f'/tmp/wall-{name}-0.png'); g.screenshot(path=f'/tmp/wall-{name}-hand.png')
+        for _ in range(4): g.wait_for_timeout(200); g.click('#hand .card:not([disabled])')
+        host.wait_for_selector('#stage.acting',timeout=9000); host.wait_for_timeout(1300); host.screenshot(path=f'/tmp/wall-{name}-1.png'); host.wait_for_timeout(900); host.screenshot(path=f'/tmp/wall-{name}-2.png'); calm(); g.wait_for_timeout(200)
+    wall(30,'some'); check('합체 방어로 20을 막고 10이 남음',g.evaluate('[__v.state.phase,SE_ENGINE.counterOf(__v.state),__v.state.teamTokens,__v.state.enemies[2].hp>70]')==['defend',10,1,True]); check('큰 화면에도 남은 공격',host.inner_text('.atk').split()[0]=='10'); host.screenshot(path='/tmp/wall-left.png')
+    wall(18,'all'); check('다 막으면 다음 차례',g.evaluate('[__v.state.phase,__v.state.blocked,__v.state.teamTokens]')==['play',0,1]); check('합체 방어 소리','wall' in host.evaluate('SE_SOUND.heard'))
+    host.click('[data-do=undo]'); calm(); check('되돌리면 합체하기 전의 막기로',g.evaluate('[__v.state.phase,__v.state.teamTokens]')==['defend',2])
+    # 스킬 카드: 무지개와 부메랑, 약화
+    def skill(name,extra=''):
+        load(HANDS+BIG+"e.baseAtk=9;e.suit='fire';s.players[s.turn].hand=[{id:'k',kind:'skill',skill:'"+name+"',suit:null,value:0},{id:'x1',kind:'normal',suit:'wind',value:7},{id:'x2',kind:'special',suit:'water',value:7,effect:'weaken'},{id:'x3',kind:'normal',suit:'earth',value:4}];"+extra)
+    skill('rainbow'); g.click('#hand [data-card=k]'); check('무지개만으로는 못 냄',g.locator('#hand [data-do=play]').is_disabled() and '함께' in g.inner_text('#hand .prompt'))
+    g.click('#hand [data-card=x1]'); g.click('#hand [data-card=x2]'); g.screenshot(path='/tmp/rainbow-hand.png'); check('무지개: 모두 ▲, 피해 21',g.locator('#hand .card.picked i.strong').count()==2 and '21' in g.inner_text('#hand .prompt'))
+    g.click('#hand [data-do=play]'); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(900); host.screenshot(path='/tmp/rainbow-1.png'); host.wait_for_timeout(650); host.screenshot(path='/tmp/rainbow-2.png'); host.wait_for_timeout(750); host.screenshot(path='/tmp/weaken.png'); calm(); check('무지개 피해',g.evaluate('99-__v.state.enemies[2].hp')==21); check('약화',g.evaluate('SE_ENGINE.counterOf(__v.state)')==6 and {'rainbow','weaken'}<=set(host.evaluate('SE_SOUND.heard')))
+    skill('boomerang'); [g.click(f'#hand [data-card={c}]') for c in ('k','x1','x2')]; g.click('#hand [data-do=play]'); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(500); host.screenshot(path='/tmp/boomerang-1.png'); host.wait_for_function("SE_SOUND.heard.filter(x=>x==='boomerang').length>1",timeout=9000); host.wait_for_timeout(380); host.screenshot(path='/tmp/boomerang-2.png'); calm(); check('부메랑: 낸 카드가 손으로',g.evaluate("__v.state.players[__v.state.turn].hand.map(c=>c.id).sort().join()")=='x1,x2,x3')
+    # 부활: 다른 사람들도 한 장씩
+    load(HANDS+BIG+"e.baseAtk=99;s.teamTokens=0;s.players.forEach((p,i)=>{if(i!==s.turn)p.hand.length=i===(s.turn+1)%4?s.rules.handLimit:2});s.players[(s.turn+1)%4].hand=all.splice(0,s.rules.handLimit);"); n0=g.evaluate('__v.state.players.map(p=>p.hand.length)'); t0=g.evaluate('__v.state.turn')
+    play(); g.wait_for_function("__v.state.phase==='defend'",timeout=20000); calm(); g.click('#hand [data-do=defend]'); g.wait_for_function('__v.short||__v.state.show',timeout=5000)
+    if g.evaluate('!!__v.short'): g.click('#hand [data-do=defend]')
+    g.wait_for_selector('#hand [data-do=revive]',timeout=20000); calm(); g.click('#hand [data-do=revive]'); host.wait_for_selector('#stage.acting'); host.wait_for_timeout(2100); host.screenshot(path='/tmp/revive.png'); calm()
+    lim=g.evaluate('__v.state.rules.handLimit'); check('부활한 사람은 가득, 나머지는 +1, 가득 찬 사람은 그대로',g.evaluate('__v.state.players.map(p=>p.hand.length)')==[lim if i in (t0,(t0+1)%4) else n0[i]+1 for i in range(4)])
     # 소리 끄기는 기억된다
     host.click('.bar [data-do=sound]'); check('소리 끄기',host.evaluate("JSON.parse(localStorage.getItem('starlight/sound')).on")==False); host.click('.bar [data-do=sound]')
     b.close()

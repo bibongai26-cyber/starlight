@@ -45,7 +45,7 @@
       + chip('heal', last.heal) + chip('draw', last.draw);
   }
 
-  const REST = { hand: 'draw', token: 'revive' }; // 쉼터에서 고르는 것의 그림 (스킬은 스킬 그림)
+  const REST = { hand: 'draw', skill: 'lucky', token: 'revive' }; // 쉼터에서 고르는 것의 그림
   // 큰 화면: 원정대 이름표. 보태는 동료 카드는 이름표 위에 뜬다
   function plates(view) {
     const { state, offers, online } = view;
@@ -54,7 +54,7 @@
       const ready = state.team && S.teamDone(state).includes(i);
       const pick = state.rest && state.rest.picks[i];
       return `<li class="${i === state.turn && !['over', 'rest'].includes(state.phase) ? 'now' : ''} ${online[i] ? '' : 'off'}">
-        ${pick ? `<span class="offer"><span class="mini back">${icon(REST[pick] || pick)}</span></span>` : ''}
+        ${pick ? `<span class="offer"><span class="mini back">${icon(REST[pick])}</span></span>` : ''}
         ${ready ? `<span class="offer"><span class="mini back">${icon('team')}</span></span>` : ''}
         ${offer ? `<span class="offer"><span class="mini back">${hidden[offer.type]}</span></span>` : ''}${icon(p.job)}<b>${root.SE_ESC(p.name)}</b><small>${online[i] ? `${icon('deck')}${p.hand.length}` : '연결 끊김'}</small></li>`;
     }).join('')}</ul>`;
@@ -65,8 +65,8 @@
     const name = root.SE_ESC(state.players[state.turn].name);
     const text = {
       play: state.combo ? `${name}의 연격! 한 번 더` : `${name}의 차례`,
-      team: '합체 공격! 한 장씩 고르기',
-      defend: short ? '<span class="bad">아직 모자라다!</span>' : needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : state.back === null ? '반격이 온다!' : `${name}, 대신 막아라!`,
+      team: `합체 ${state.team && state.team.block ? '방어' : '공격'}! 한 장씩 고르기`,
+      defend: short ? `<span class="bad">아직 모자라다!${E.canTeam(state) ? ' 합체로 막아 볼까?' : ''}</span>` : needHelp ? '<span class="bad">동료의 도움이 필요하다!</span>' : state.back === null ? '반격이 온다!' : `${name}, 대신 막아라!`,
       taunt: '도발! 반격을 누가 받을까?',
       chooseNext: '다음은 누구?', scout: `${name} 정찰 중`,
       rest: '쉼터! 하나씩 고르기',
@@ -93,7 +93,7 @@
   // 적의 이름, 체력, 공격력, 상성
   function foeHtml(view, enemy) {
     const { state, config, plan } = view;
-    const atk = E.attackOf(enemy);
+    const atk = E.counterOf(state); // 합체 방어로 막아 낸 만큼은 빼고
     const hp = Math.max(0, enemy.hp);
     const pct = (v) => `${(100 * Math.max(0, v)) / enemy.maxHp}%`;
     const planned = !!plan && plan.damage !== undefined;
@@ -109,7 +109,7 @@
             <strong>${icon('heart')}${hp}${planned ? `<i>▸</i>${after}` : ''}</strong>
           </div>
           <div class="facts">
-            <span class="atk" role="img" aria-label="공격력 ${atk}">${icon('attack')}${atk}</span>
+            <span class="atk" role="img" aria-label="공격력 ${atk}">${icon('attack')}${atk}${state.blocked ? `<small>${E.attackOf(enemy)}</small>` : ''}</span>
             <span class="rel up" role="img" aria-label="${name(strong)}에 약함" title="${name(strong)}에 약함">▲<span class="dot suit-${strong}">${icon(strong)}</span></span>
             <span class="rel down" role="img" aria-label="${name(weak)}에 강함" title="${name(weak)}에 강함">▼<span class="dot suit-${weak}">${icon(weak)}</span></span>
           </div>
@@ -118,7 +118,7 @@
   // 쉼터: 고를 수 있는 것들
   const campHtml = ({ config }) => `<ul class="foe rest-menu">
           <li>${icon('draw')}<b>손패 가득 채우기</b></li>
-          ${Object.entries(config.skills).map(([id, s]) => `<li>${icon(id)}<b>${s.name} 카드 1장</b></li>`).join('')}
+          <li>${icon(REST.skill)}<b>무작위 스킬 카드 1장</b></li>
           <li>${icon('revive')}<b>부활 토큰 ${tokens(config.rest.token)}개</b></li>
         </ul>`;
 
@@ -149,7 +149,7 @@
           <span role="img" aria-label="뽑기 더미 ${state.deck.length}장">${icon('deck')}${state.deck.length}</span>
           <span role="img" aria-label="버린 더미 ${state.discard.length}장">${icon('discard')}${state.discard.length}</span>
           <span class="${state.reviveTokens >= 1 ? 'token' : 'spent'}" role="img" aria-label="부활 토큰 ${state.reviveTokens}개">${icon('revive')}${tokens(state.reviveTokens)}</span>
-          <span class="${state.teamTokens ? '' : 'spent'}" role="img" aria-label="합체 공격 ${state.teamTokens}번">${icon('team')}${state.teamTokens}</span>
+          <span class="${state.teamTokens ? '' : 'spent'}" role="img" aria-label="합체 ${state.teamTokens}번">${icon('team')}${state.teamTokens}</span>
         </div>
         <div class="monster-wrap ${resting ? 'resting' : enemy.tier} ${!resting && foeFlies(enemy.foe) ? 'fly' : ''} ${won ? 'gone' : ''}" id="monster" style="--beat:${beat}ms"></div>
         ${resting ? '' : sign(view)}

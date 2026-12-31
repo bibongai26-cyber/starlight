@@ -106,9 +106,9 @@
     // ---------- 카드 ----------
     const suitOf = (c) => c.suit || (c.kind === 'skill' ? 'star' : 'gold');
     function cardNode(card, w, opt) {
-      const { back, suit, secret } = opt || {}; // secret: 합체 공격은 종류도 비밀이었던 카드
+      const { back, suit, secret, luck } = opt || {}; // secret: 합체는 종류도 비밀이었던 카드, luck: 쉼터에서 받는 무작위 스킬
       const face = root.SE_HAND.face(suit ? { ...card, suit } : card);
-      const n = put(`<div class="flip ${back ? 'closed' : ''}">${face}${back ? `<div class="cardback">${secret ? icon('team') : `${icon('ally')}<b>${card.suit ? '숫자' : '효과'}</b>`}</div>` : ''}</div>`, 'flycard', 0, 0);
+      const n = put(`<div class="flip ${back ? 'closed' : ''}">${face}${back ? `<div class="cardback">${secret || luck ? icon(luck ? 'lucky' : 'team') : `${icon('ally')}<b>${card.suit ? '숫자' : '효과'}</b>`}</div>` : ''}</div>`, 'flycard', 0, 0);
       n.style.setProperty('--w', `${w}px`);
       return n;
     }
@@ -253,16 +253,41 @@
           }
           await wait(420);
         }
-        const star = S.cards.find((c) => c.card.kind === 'skill');
+        const skill = S.cards.find((c) => c.card.kind === 'skill');
+        if (skill) S.cards = S.cards.filter((c) => c !== skill);
+        const star = skill && skill.card.skill === 'wild' && skill;
         if (star) { // 별빛: 하늘에서 별이 쏟아진다
           say('star'); FX.veil(stageBox(), '#0a1530', 0.55, 1.3, 0.25); FX.meteors(stageBox(), 16);
           FX.rays(star.spot.x, star.spot.y, 'star', 60 * scale(), 1.3); FX.twinkle(star.spot.x, star.spot.y, 'star', 26, 12 * scale());
           once(star.node, [{ transform: pose(star.spot, 1), opacity: 1 }, { transform: pose({ x: star.spot.x, y: star.spot.y - 10 * FX.unit() }, 1.3, 8), opacity: 1, offset: 0.5 }, { transform: pose({ x: star.spot.x, y: star.spot.y - 40 * FX.unit() }, 0.2, 90), opacity: 0 }], { duration: 800, easing: 'ease-in' });
-          S.cards = S.cards.filter((c) => c !== star);
           await wait(S.cards.length ? 650 : 950);
+        } else if (skill && skill.card.skill === 'rainbow') { // 무지개: 다섯 빛깔이 번지며 모든 카드가 유리해진다
+          const p = skill.spot; const k = scale(); const u = FX.unit(); S.rainbow = true;
+          say('rainbow'); FX.veil(stageBox(), '#0a1530', 0.5, 1.2, 0.2); FX.rays(p.x, p.y, 'gold', 55 * k, 1.2);
+          const hues = ['fire', 'earth', 'electric', 'wind', 'water'];
+          hues.forEach((h, i) => at(i * 60, () => { FX.ring(p.x, p.y, h, (24 + i * 13) * k, { life: 0.9, wide: 2.6 * u }); FX.burst(p.x, p.y, h, { n: 14, speed: 50 + i * 12, size: 2, life: 0.8 }); }));
+          once(skill.node, [{ transform: pose(p, 1), opacity: 1 }, { transform: pose({ x: p.x, y: p.y - 8 * u }, 1.3, -6), opacity: 1, offset: 0.45 }, { transform: pose({ x: p.x, y: p.y - 14 * u }, 1.8, 0), opacity: 0 }], { duration: 720, easing: 'ease-in' });
+          await wait(430);
+          S.cards.filter((c) => c.card.suit).forEach((c, i) => at(i * 60, () => { FX.twinkle(c.spot.x, c.spot.y, 'gold', 14, 8 * k); hues.forEach((h, j) => FX.ring(c.spot.x, c.spot.y, h, (10 + j * 3) * k, { t: -j * 0.05 })); }));
+          await wait(330);
+        } else if (skill) { // 부메랑: 빙글 돌며 앞장서 날아간다. 돌아오는 것은 때린 뒤에 (damage)
+          const p = skill.spot; const b = center(foeBox()); say('boomerang', { rate: 1.15 });
+          once(skill.node, [{ transform: pose(p, 1), opacity: 1 }, { transform: pose({ x: p.x, y: p.y - 3 * FX.unit() }, 1.15, 180), opacity: 1, offset: 0.3 }, { transform: pose(b, 0.3, 1080), opacity: 0.2 }], { duration: 620, easing: 'ease-in' });
+          await wait(S.cards.length ? 380 : 620);
         }
-        S.power = null;
+        // 카드마다 배율을 곱한 값을 보여 주고, 그다음 더해서 때린다
+        const parts = S.cards.filter((c) => c.card.suit && e.parts[c.card.id] !== undefined);
+        if (parts.length > 1 || parts.some((c) => e.parts[c.card.id] !== c.card.value)) {
+          parts.forEach((c, i) => {
+            const n = e.parts[c.card.id]; const y = c.spot.y - 13 * FX.unit() * scale();
+            number(`${n}`, c.spot.x, y, `part ${n % 1 ? 'dec' : ''} ${(S.rainbow ? 'strong' : rel(S.before, c.suit || c.card.suit)) || ''}`, 1200);
+            if (i) number('+', (parts[i - 1].spot.x + c.spot.x) / 2, y, 'part dec', 1200);
+          });
+          await wait(520);
+        }
       },
+      /** 부메랑으로 돌아올 카드. 때린 뒤에 돌아온다 */
+      async back(e, S) { S.back = e; },
       /** 합체 공격: 다 함께 뒤집고, 차례로 날아가 마지막에 폭발 */
       async strike(e, S) {
         const s = stageBox(); say('blast'); FX.veil(s, '#04070c', 0.6, 2.4, 0.15);
@@ -274,6 +299,26 @@
         say('strong');
         await wait(750);
         S.team = true;
+      },
+      /** 합체 방어: 다 함께 뒤집은 카드가 벽이 되고, 적이 부딪힌다. 다 막으면 튕겨 나가고, 남으면 남은 공격이 보인다 */
+      async wall(e, S) {
+        const s = stageBox(); const enemy = foeOf(S.before); const k = scale(); const u = FX.unit(); const b = foeBox(); const c = center(b);
+        FX.veil(s, '#04070c', 0.5, 2, 0.15);
+        const y = low() + 2 * u; const cards = await gather(e.picks.map((p) => ({ player: p.player, card: p.card, back: true, secret: true })), y, 60);
+        for (const x of cards) number(`${E.teamBlockPart(S.before, x)}`, x.spot.x, x.spot.y - 13 * u * k, 'part', 1300);
+        await wait(700);
+        say('lunge'); const dy = Math.max(4 * u, (y - c.y) * 0.45);
+        anim($('.monster-wrap'), [{ transform: 'none' }, { transform: `translateY(${-3 * u}px) scale(.94)`, offset: 0.24, easing: IN }, { transform: `translateY(${dy}px) scale(1.3)`, offset: 0.46 }, { transform: `translateY(${-5 * u}px) scale(${e.left ? 0.98 : 0.88}) rotate(${e.left ? 3 : -9}deg)`, offset: 0.68, easing: OUT }, { transform: 'none' }], 760);
+        await wait(340);
+        const p = { x: s.left + s.width / 2, y: y - 5 * u * k };
+        say('wall'); quake(2.6, 600); FX.veil(s, '#ffffff', 0.35, 0.45, 0.05);
+        FX.burst(p.x, p.y, 'steel', { n: 80, speed: 120, size: 0.6, life: 0.7, type: 'streak' }); FX.burst(p.x, p.y, 'gold', { n: 40, speed: 70, size: 2.2, life: 0.6 });
+        for (let i = 0; i < 3; i++) FX.ring(p.x, p.y, i % 2 ? 'gold' : 'steel', (48 + i * 20) * k, { flat: 0.5, t: -i * 0.07, life: 0.8, wide: 2.4 * u });
+        pop('defense', p, null, 'defense', 700); number(`${e.amount}`, p.x, p.y - 16 * u * k, 'team', 1300);
+        cards.forEach((x, i) => { const d = i % 2 ? 1 : -1; once(x.node, [{ transform: pose(x.spot, 1), opacity: 1 }, { transform: pose({ x: x.spot.x, y: x.spot.y + 3 * u }, 0.94, d * 6), opacity: 1, offset: 0.35 }, { transform: pose({ x: x.spot.x + d * (6 + i * 3) * u, y: x.spot.y + 34 * u }, 0.7, d * 80), opacity: 0 }], { duration: 760, easing: 'ease-in' }); });
+        const n = $('.facts .atk'); if (n) { n.innerHTML = `${icon('attack')}${e.left}`; anim(n, [{ transform: 'scale(1.8)', color: '#ffd23f' }, { transform: 'scale(.9)', offset: 0.5 }, { transform: 'none' }], 480); }
+        await wait(700);
+        if (e.left) { voice(enemy, { vol: 0.6 }); stamp(`${icon('attack')}아직 ${e.left}!`, 'taunt', 1000); await wait(700); } else { say('dizzy', { vol: 0.7 }); await wait(260); }
       },
       async damage(e, S) {
         const enemy = foeOf(S.before); const b = foeBox(); const c = center(b); const k = scale(); const u = FX.unit();
@@ -298,12 +343,22 @@
           [...new Set(all.map((x) => x.card.suit))].forEach((suit, i) => at(i * 70, () => FX.hit(suit, c.x + (Math.random() - 0.5) * b.width * 0.6, c.y, 1.6 * k, b)));
           for (let i = 0; i < 4; i++) FX.ring(c.x, c.y, i % 2 ? '#ffffff' : 'gold', (50 + i * 22) * k, { t: -i * 0.07, life: 0.9, wide: 2.6 * u });
         } else if (e.amount >= 14) { say('heavy', { vol: Math.min(1, e.amount / 24) }); if (e.hp) FX.veil(stageBox(), '#ffffff', 0.22, 0.35, 0.05); }
-        const rels = all.map((x) => rel(S.before, x.suit || x.card.suit));
+        const rels = all.map((x) => (S.rainbow ? 'strong' : rel(S.before, x.suit || x.card.suit)));
         const tone = S.team ? 'team' : rels.includes('strong') ? 'strong' : rels.length && rels.every((r) => r === 'weak') ? 'weak' : '';
         if (tone === 'strong') say('strong', { delay: 0.08 }); else if (tone === 'weak') say('weak', { delay: 0.05 });
         number(`-${e.amount}`, c.x, b.top + b.height * 0.36, `dmg ${tone} ${e.amount >= 14 || S.team ? 'huge' : ''}`, S.team ? 1700 : e.hp ? 1150 : 760);
         setHp(enemy, e.hp);
         await wait(S.team ? 900 : 430);
+        if (S.back && S.back.cards.length) { // 부메랑: 낸 카드가 크게 돌아 손으로
+          const to = center(seat(S.back.player)); const side = to.x < c.x ? -1 : 1;
+          S.back.cards.forEach((card, i) => {
+            const n = cardNode(card, cardW() * 0.75); const far = { x: c.x + side * (30 + i * 5) * u * k, y: c.y - 8 * u };
+            once(n, [{ transform: pose(c, 0.2, 0), opacity: 0 }, { transform: pose(far, 1, side * 420), opacity: 1, offset: 0.5 }, { transform: pose(to, 0.35, side * 900), opacity: 0.9 }], { duration: 760, delay: i * 90, easing: 'ease-in-out' });
+            at(740 + i * 90, () => { say('deal'); FX.burst(to.x, to.y, 'gold', { n: 16, speed: 30, size: 1.3, life: 0.5 }); });
+          });
+          say('boomerang', { vol: 0.9 }); S.back = null;
+          await wait(780 + 90 * all.length);
+        }
       },
       async heal(e) {
         const [deck, trash] = [pile(0), pile(1)];
@@ -324,12 +379,16 @@
         });
         await wait(n * gap + 380);
       },
-      async shield(e) {
-        const n = $('.facts .atk'); const p = center((n || el).getBoundingClientRect()); const b = foeBox();
-        pop('guard', center(b), p, 'guard', 620);
+      /** 약화: 적의 무기가 부러지고 힘이 빠진다 */
+      async weaken(e) {
+        const n = $('.facts .atk'); const p = center((n || el).getBoundingClientRect()); const b = foeBox(); const c = center(b); const k = scale();
+        pop('weaken', c, p, 'weaken', 640);
+        at(120, () => { FX.burst(c.x, c.y, 'steel', { n: 26, speed: 60, size: 1.3, life: 0.9, type: 'shard', g: 150 }); FX.burst(c.x, c.y, 'dark', { n: 20, speed: 30, size: 3, life: 0.9, type: 'smoke' }); });
+        anim($('.monster'), [{ transform: 'none', filter: 'none' }, { transform: 'scale(1.03,.9) translateY(2%)', filter: 'saturate(.35) brightness(.7)', offset: 0.35 }, { transform: 'scale(1.02,.93) rotate(-2deg)', filter: 'saturate(.45) brightness(.8)', offset: 0.65 }, { transform: 'none', filter: 'none' }], 900);
+        say('weaken');
         await wait(430);
-        say('guard'); FX.burst(p.x, p.y, 'steel', { n: 34, speed: 60, size: 0.5, life: 0.6, type: 'streak' }); FX.ring(p.x, p.y, 'steel', 20); FX.ring(p.x, p.y, 'steel', 13, { t: -0.08 });
-        if (n) { n.innerHTML = `${icon('attack')}${e.attack}`; anim(n, [{ transform: 'scale(1.7)', color: '#dfe9ee' }, { transform: 'scale(.9)', offset: 0.5 }, { transform: 'none' }], 360); }
+        FX.burst(p.x, p.y, 'dark', { n: 24, speed: 40, size: 2, life: 0.6 }); FX.ring(p.x, p.y, 'dark', 18 * k);
+        if (n) { n.innerHTML = `${icon('attack')}${e.left}`; anim(n, [{ transform: 'translateY(-20%) scale(1.7)', color: '#b79cff' }, { transform: 'translateY(8%) scale(.85)', offset: 0.5 }, { transform: 'none' }], 420); }
         await wait(300);
       },
       async combo() {
@@ -420,10 +479,10 @@
         const enemy = foeOf(S.before); const me = center(seat(e.player)); const b = foeBox(); const c = center(b); const k = scale(); const u = FX.unit();
         const y = Math.min(me.y - 13 * u * k, low() + 6 * u);
         const items = [...e.cards.map((card) => ({ player: e.player, card })), ...e.assists.map((h) => ({ player: h.player, card: h.card, back: true }))];
-        const guard = S.events.find((x) => x.type === 'shield');
-        if (guard) { S.done.add(guard); }
+        const weak = S.events.find((x) => x.type === 'weaken');
+        if (weak) S.done.add(weak);
         const cards = items.length ? await gather(items, y, 40) : [];
-        if (guard) await SCENE.shield(guard, S);
+        if (weak) await SCENE.weaken(weak, S);
         const dx = (me.x - c.x) * 0.3; const dy = Math.max(4 * u, (y - c.y) * 0.45);
         say('lunge');
         anim($('.monster-wrap'), [{ transform: 'none' }, { transform: `translate(${-dx * 0.25}px,${-3 * u}px) scale(.94) rotate(${dx > 0 ? -5 : 5}deg)`, offset: 0.24, easing: IN }, { transform: `translate(${dx}px,${dy}px) scale(1.3) rotate(${dx > 0 ? 6 : -6}deg)`, offset: 0.46 }, { transform: `translate(${-dx * 0.35}px,${-4 * u}px) scale(.92) rotate(${dx > 0 ? -8 : 8}deg)`, offset: 0.68, easing: OUT }, { transform: 'none' }], 760);
@@ -453,7 +512,7 @@
         anim($('.banner'), [{ transform: 'scale(1.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], 380);
         await wait(700);
       },
-      /** 부활: 모닥불이 되살아나며 새 손패 */
+      /** 부활: 모닥불이 되살아나며 새 손패. 다른 사람들도 한 장씩 */
       async revive(e, S) {
         root.SE_SOUND.beat(false);
         const p = center(seat(e.player)); const s = stageBox(); const k = scale(); const fire = pile(2);
@@ -463,7 +522,9 @@
         FX.beam(p.x, p.y, 'gold', 13 * k, 1.5); FX.hit('fire', p.x, p.y, 1.3 * k); FX.rays(p.x, p.y, 'gold', 50 * k, 1.5); FX.twinkle(p.x, p.y, 'gold', 30, 16 * k); quake(1.2);
         const deck = pile(0);
         for (let i = 0; i < Math.min(8, e.count); i++) { once(put('', 'cardlet', 0, 0), [{ transform: pose(deck, 0.8, 0), opacity: 0 }, { transform: pose({ x: (deck.x + p.x) / 2, y: Math.min(deck.y, p.y) }, 1.5, 200), opacity: 1, offset: 0.5 }, { transform: pose(p, 0.8, 360), opacity: 0.4 }], { duration: 420, delay: i * 70, easing: 'ease-in-out' }); at(i * 70 + 400, () => say('deal', { vol: 0.8 })); }
-        await wait(1050); S.fresh();
+        await wait(1050);
+        if (e.draws.length) await SCENE.draw(e, S);
+        S.fresh();
       },
       async over(e, S) {
         const s = stageBox(); const u = FX.unit(); root.SE_SOUND.beat(false);
@@ -509,8 +570,8 @@
         }
         if (e.gifts.length) {
           say('star', { vol: 0.8 });
-          e.gifts.forEach((g, n) => { const to = center(seat(g.player)); const node = cardNode(g.card, cardW() * 0.8); once(node, [{ transform: pose(from, 0.1, -120), opacity: 0 }, { transform: pose({ x: (from.x + to.x) / 2, y: from.y - 4 * FX.unit() }, 1, 0), opacity: 1, offset: 0.4 }, { transform: pose({ x: (from.x + to.x) / 2, y: from.y - 4 * FX.unit() }, 1, 0), opacity: 1, offset: 0.62 }, { transform: pose(to, 0.25, 40), opacity: 0.7 }], { duration: 900, delay: n * 90, easing: 'ease-in-out' }); at(880 + n * 90, () => { FX.twinkle(to.x, to.y, 'star', 14, 6); say('deal'); }); });
-          await wait(900 + e.gifts.length * 90);
+          e.gifts.forEach((g, n) => { const to = center(seat(g.player)); const node = cardNode(g.card, cardW() * 0.8, { back: true, luck: true }); flip(node, 330 + n * 90); once(node, [{ transform: pose(from, 0.1, -120), opacity: 0 }, { transform: pose({ x: (from.x + to.x) / 2, y: from.y - 4 * FX.unit() }, 1, 0), opacity: 1, offset: 0.24 }, { transform: pose({ x: (from.x + to.x) / 2, y: from.y - 4 * FX.unit() }, 1, 0), opacity: 1, offset: 0.78 }, { transform: pose(to, 0.25, 40), opacity: 0.7 }], { duration: 1500, delay: n * 90, easing: 'ease-in-out' }); at(1480 + n * 90, () => { FX.twinkle(to.x, to.y, 'star', 14, 6); say('deal'); }); });
+          await wait(1500 + e.gifts.length * 90);
         }
         if (e.draws.length) await SCENE.draw(e, S);
         else FX.burst(deck.x, deck.y, 'gold', { n: 8, speed: 16, size: 1, life: 0.4 });
@@ -537,7 +598,7 @@
         await wait(150);
       },
       async team(e) {
-        say('team'); const s = stageBox(); FX.veil(s, '#04070c', 0.5, 1.4, 0.2); stamp(`${icon('team')}합체 공격!`, 'join', 1300);
+        say('team'); const s = stageBox(); FX.veil(s, '#04070c', 0.5, 1.4, 0.2); stamp(`${icon('team')}합체 ${e.block ? '방어' : '공격'}!`, 'join', 1300);
         $$('.plates li').map((n) => center(n.getBoundingClientRect())).forEach((p, i) => at(i * 90, () => { FX.ring(p.x, p.y, 'gold', 15); FX.burst(p.x, p.y, 'gold', { n: 12, speed: 30, size: 1.2, life: 0.5 }); }));
         await wait(200);
       },
@@ -608,7 +669,7 @@
   }
 
   // ---------- 그 밖의 연출 ----------
-  /** 합체 공격의 하나, 둘, 셋 */
+  /** 합체의 하나, 둘, 셋 */
   function count(n) {
     sfx(`count-${n}`);
     const s = document.getElementById('stage').getBoundingClientRect(); const c = center(s);

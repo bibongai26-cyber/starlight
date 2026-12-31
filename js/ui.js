@@ -40,7 +40,8 @@
       case 'gamble': return `${who} 손패를 모두 바꿨다.`;
       case 'heal': return e.count ? `버린 카드 ${e.count}장이 뽑기 더미로.` : '';
       case 'draw': return e.draws.length ? `카드 ${e.draws.length}장을 뽑았다.` : '';
-      case 'shield': return `적 공격력 ${e.attack}.`;
+      case 'weaken': return `약화! 적 공격력 ${e.attack}.`;
+      case 'back': return e.cards.length ? `부메랑! ${e.cards.length}장이 손으로 돌아왔다.` : '';
       case 'combo': return '연격! 한 번 더.';
       case 'stop': return `${who} 그만 냈다.`;
       case 'taunt': return `도발! ${name(e.player)} 쪽으로 반격이 온다.`;
@@ -51,11 +52,12 @@
       case 'noCounter': return '적은 반격하지 못했다.';
       case 'counter': return `적의 반격 ${e.attack}!`;
       case 'defend': return `${who} ${e.cards.length ? `${e.cards.length}장으로` : '카드 없이'} ${e.broken ? '버텼지만 쓰러졌다.' : '막았다.'}${helpText(state, e.assists)}`;
-      case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
+      case 'revive': return `${who} 부활해 ${e.count}장을 뽑았다.${e.draws.length ? ` ${e.draws.map((d) => name(d.player)).join(', ')}도 1장씩.` : ''}${e.fromDiscard ? ` (버린 더미에서 ${e.fromDiscard}장)` : ''}`;
       case 'strike': return `<b>합체 공격!</b> ${e.picks.map((h) => `${name(h.player)} <b>${cardName(h.card)}</b>`).join(', ')}.`;
+      case 'wall': return `<b>합체 방어!</b> ${e.picks.map((h) => `${name(h.player)} <b>${cardName(h.card)}</b>`).join(', ')}. ${e.amount}만큼 막았다.${e.left ? ` 남은 공격 ${e.left}.` : ''}`;
       case 'steal': return `간식 도둑이 ${name(e.player)}의 카드 1장을 훔쳤다!`;
       case 'shelter': return '쉼터에 도착했다.';
-      case 'rest': return `쉼터에서 ${Object.entries(e.picks).map(([i, p]) => `${name(i)} <b>${p === 'hand' ? '손패 채우기' : p === 'token' ? '부활 토큰' : CONFIG.skills[p].name}</b>`).join(', ')}.`;
+      case 'rest': return `쉼터에서 ${Object.entries(e.picks).map(([i, p]) => `${name(i)} <b>${p === 'hand' ? '손패 채우기' : p === 'token' ? '부활 토큰' : cardName(e.gifts.find((g) => g.player === Number(i)).card)}</b>`).join(', ')}.`;
       case 'over': return e.result === 'win' ? '원정 성공!' : '원정 실패.';
       default: return '';
     }
@@ -74,11 +76,12 @@
     if (play) return { cards: play.cards, suit: play.suit, assists: play.assists, heal: (find('heal') || {}).count, draw: ((find('draw') || {}).draws || []).length };
     const strike = find('strike');
     if (strike) return { cards: strike.picks.map((p) => p.card), team: true };
+    if (find('wall')) return { cards: find('wall').picks.map((p) => p.card), team: true };
     return find('pass') ? { pass: true } : prev;
   }
   const openingLine = (state) => ({ lines: [`${esc(josa(state.players[state.turn].name, '이', '가'))} 먼저 시작한다.`] });
 
-  // 합체 공격과 쉼터: 고르고 거두는 일은 되돌리기에 남기지 않는다 (되돌리면 고르기 전으로)
+  // 합체와 쉼터: 고르고 거두는 일은 되돌리기에 남기지 않는다 (되돌리면 고르기 전으로)
   const quiet = (action, state) => ['join', 'cancel', 'strike'].includes(action.type) || (action.type === 'rest' && Object.keys(state.rest.picks).length > 0);
   /** 모두 고르면 "하나, 둘, 셋!"을 세고 한꺼번에 낸다. onStep 은 숫자가 바뀔 때마다 */
   function countdown(onStep, onStrike) {
@@ -103,19 +106,19 @@
     if ((action.type === 'play' && !solo) || action.type === 'defend') action.assists = offers.map((o) => ({ player: o.player, card: o.card.id }));
   }
   /** 지금 막아도 되는지. 모자라면 false("아직 모자라다!").
-   * 모두 힘을 모아도 못 막는 반격이면, 남은 힘이 있다고 한 번 알려 준 뒤(warned) 그대로 부딪혀 쓰러진다 */
+   * 합체 방어 말고는 모두 힘을 모아도 못 막는 반격이면, 남은 힘이 있다고 한 번 알려 준 뒤(warned) 그대로 부딪혀 쓰러진다 */
   function canBlock(state, action, warned) {
     try {
       if (E.defensePlan(state, action.cards, action.assists).ok) return true;
       if (E.canDefend(state)) return false;
       const helped = (action.assists || []).map((a) => a.player);
       const spare = state.players[state.turn].hand.some((c) => E.usable(c) && c.value && !action.cards.includes(c.id))
-        || E.assistOptions(state).some((h) => !helped.includes(h.player) && (h.card.suit || h.card.effect === 'guard'));
+        || E.assistOptions(state).some((h) => !helped.includes(h.player) && (h.card.suit || h.card.effect === 'weaken')) || E.canTeam(state);
       return warned || !spare;
     } catch { return true; } // 잘못 고른 카드는 엔진이 거절한다
   }
 
-  /** 한 기기로 여러 손패를 볼 때: 합체 공격 카드나 쉼터의 선택을 아직 안 고른 다음 사람 */
+  /** 한 기기로 여러 손패를 볼 때: 합체에 낼 카드나 쉼터의 선택을 아직 안 고른 다음 사람 */
   const nextPicker = (state, from) => {
     const left = state.rest ? state.players.map((_, i) => i).filter((i) => !state.rest.picks[i]) : state.team.need.filter((i) => !state.team.cards[i]);
     return left.find((i) => i > from) ?? left[0] ?? state.turn;
@@ -171,30 +174,33 @@
     openDialog(`<h2>규칙</h2>
       <ul class="guide">
         ${row('damage', '카드 내기', '1장, 또는 같은 숫자를 종류와 속성에 상관없이 한꺼번에')}
-        ${row('defense', '막기', '적 공격력만큼 손패를 버린다. 동료도 도울 수 있다. 모두 힘을 모아도 모자라면 쓰러진다')}
+        ${row('defense', '막기', '적 공격력만큼 손패를 버린다. 동료 카드와 합체로 도울 수 있다. 모두 힘을 모아도 모자라면 쓰러진다')}
         ${row('heart', '포섭', '체력을 딱 0으로 만들면 그 적이 우리 카드가 된다')}
-        ${row('revive', '부활', `쓰러지면 부활 토큰 1개로 일어나 손패를 새로 뽑는다. 처음에는 ${CONFIG.reviveTokens}개, 토큰이 없으면 진다`)}
+        ${row('revive', '부활', `쓰러지면 부활 토큰 1개로 일어나 손패를 새로 가득 뽑고, 다른 사람들도 ${CONFIG.reviveDraw}장씩 뽑는다. 처음에는 ${CONFIG.reviveTokens}개, 토큰이 없으면 진다`)}
       </ul>
       <h3>원정 길</h3>
       <p class="fine">적은 판마다 5~10명. ${Object.values(CONFIG.tiers).map((t) => t.name).join(' → ')} 순서로 나온다. 타락자는 초월자보다 센 중간보스이고, 7명 이상인 길에만 있다</p>
       <ul class="guide">
-        ${row('revive', '쉼터', '중간보스 다음에 나온다. 각자 하나씩 고른다: 손패 가득 채우기, 스킬 카드 1장, 부활 토큰 반 개(둘이 골라야 1개)')}
+        ${row('revive', '쉼터', '중간보스 다음에 나온다. 각자 하나씩 고른다: 손패 가득 채우기, 무작위 스킬 카드 1장, 부활 토큰 반 개(둘이 골라야 1개)')}
       </ul>
       <h3>왁자지껄</h3>
       <ul class="guide">
         ${row('talk', '말하기', '내 카드의 숫자와 효과만 비밀. 속성, 카드 종류, 장수, 작전은 다 말해도 된다')}
-        ${row('team', '합체 공격', `한 판에 ${CONFIG.teamAttacks}번. 자기 차례에 시작하면 모두 속성 카드 1장씩 골라 “하나, 둘, 셋!”에 함께 낸다. 동료들의 피해는 절반. 상성만 계산하고, 반격은 차례인 사람이 받는다`)}
+        ${row('team', '합체', `공격과 방어를 합쳐 한 판에 ${CONFIG.teamTokens}번. 낼 차례나 막을 차례인 사람이 시작하면, 모두 속성 카드 1장씩 골라 “하나, 둘, 셋!”에 함께 낸다. 동료들의 숫자는 절반`)}
+        ${row('damage', '합체 공격', '상성은 계산하고, 추가 효과와 직업 능력은 없다. 반격은 차례인 사람이 받는다')}
+        ${row('defense', '합체 방어', '상성 없이 숫자만큼 반격을 줄인다. 남은 반격은 평소처럼 막는다')}
       </ul>
       <h3>장난꾸러기</h3>
       <p class="fine">적 ${CONFIG.pranks.count}명에게 숨어 있다. 그 적을 물리치면 사라진다. 말 규칙은 어겨도 벌칙이 없다. 웃고 넘어가기!</p>
       <ul class="guide">${Object.entries(CONFIG.pranks.list).map(([id, p]) => row(id, p.name, p.text)).join('')}</ul>
       <h3>상성</h3>${wheel()}
+      <p class="fine">카드마다 배율을 먼저 곱하고, 그다음 모두 더한다. 소수점은 마지막에 올린다</p>
       <h3>카드</h3>
       <ul class="guide">
         ${row('fire', '일반', '속성과 숫자만 있는 카드', 'suit-fire')}
         ${row('heal', '특수', '일반 카드에 추가 효과가 하나 더. 가운데 그림이 효과', 'suit-fire')}
         ${row('ally', '동료', '다른 사람이 낼 때나 막을 때, 한 사람이 한 차례에 1장. 숫자 1~3, 또는 피해 없는 효과. 쓰기 전까지는 숫자인지 효과인지만 보인다', 'ally')}
-        ${row('wild', `스킬: ${CONFIG.skills.wild.name}`, CONFIG.skills.wild.text, 'skill')}
+        ${Object.entries(CONFIG.skills).map(([id, s]) => row(id, `스킬: ${s.name}`, s.text, 'skill')).join('')}
       </ul>
       <h3>추가 효과</h3>
       <ul class="guide">${Object.entries(CONFIG.effects).map(([id, e]) => row(id, e.name, e.text)).join('')}</ul>

@@ -17,7 +17,7 @@
   let viewer = 0;        // 지금 보는 자리
   let turn = null;       // 방금 전 차례
   let phase = null;
-  let picked = 0;        // 합체 공격이나 쉼터에서 고른 사람 수
+  let picked = 0;        // 합체나 쉼터에서 고른 사람 수
   let hands = {};        // 자리 → 방금 전 손패의 카드 id
   let fresh = [];        // 새로 뽑은 카드
   let helping = false;   // 도와 달라는 소리를 이미 냈는지
@@ -75,7 +75,7 @@
       if (newGame || pub.turn !== turn || pub.phase !== phase && !pub.team || !priv.seats.includes(viewer)) {
         viewer = priv.seats.includes(pub.turn) ? pub.turn : priv.seats[0];
       }
-      const called = mine && pub.turn !== turn && turn !== null; // 내 차례가 됐거나, 합체 공격이 시작됐거나
+      const called = mine && pub.turn !== turn && turn !== null; // 내 차례가 됐거나, 합체가 시작됐거나
       const ring = called || (pub.team && phase !== 'team') || (pub.rest && phase !== 'rest'); // 모두 함께 고를 때도
       if (ring) { sfx('myturn'); if (!pub.test) buzz(80); }
       // 막을 힘이 모자라는 동료를 내가 도울 수 있을 때
@@ -89,8 +89,8 @@
       if (pub.phase === 'over' && phase && phase !== 'over') { // 끝: 이기면 내 화면에도 색종이
         if (pub.result === 'win') { root.SE_FX.confetti(70, { left: 0, top: 0, width: innerWidth }); buzz([80, 60, 80, 60, 200]); } else buzz(300);
       }
-      // 테스트 플레이의 합체 공격: 한 사람이 고르면 아직 안 고른 사람 손패로
-      if (pub.test && pub.team && pub.team.done.length > picked) viewer = U.nextPicker({ team: { need: pub.team.need, cards: priv.team }, turn: pub.turn }, viewer);
+      // 테스트 플레이의 합체: 한 사람이 고르면(또는 낼 카드가 없는 사람이 시작했으면) 아직 안 고른 사람 손패로
+      if (pub.test && pub.team && (pub.team.done.length > picked || !pub.team.need.includes(viewer))) viewer = U.nextPicker({ team: { need: pub.team.need, cards: priv.team }, turn: pub.turn }, viewer);
       if (pub.test && pub.rest && Object.keys(pub.rest.picks).length > picked) viewer = U.nextPicker({ rest: pub.rest, players: pub.players, turn: pub.turn }, viewer);
       picked = pub.team ? pub.team.done.length : pub.rest ? Object.keys(pub.rest.picks).length : 0;
       turn = pub.turn; phase = pub.phase;

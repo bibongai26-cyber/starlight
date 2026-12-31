@@ -42,8 +42,8 @@
   | `ascendant` | 초월자 | 드래곤, 레비아탄, 아크데몬 |
   | `ruler` | 지배자 | 마왕 |
 - 원정 길(적 5~10명)의 순서와 쉼터 자리는 `paths`, 적마다 나오는 속성과 이름 앞의 말은 `foes`에서 바꿉니다. 속성을 더하면 `tools/foes/foes.py`로 그림도 만들어야 합니다.
-- 합체 공격 횟수는 `teamAttacks`, 동료들의 피해 배수는 `teamShare`, 장난꾸러기가 붙는 적의 수는 `pranks.count`(0이면 안 나옴)에서 바꿉니다.
-- 카드 구성은 `deck`(일반, 특수, 동료)과 `players`의 `skills`(스킬)에서 바꿉니다.
+- 합체(공격과 방어를 합쳐서) 횟수는 `teamTokens`, 동료들의 피해와 방어 배수는 `teamShare`, 누가 부활할 때 다른 사람들이 뽑는 장수는 `reviveDraw`, 장난꾸러기가 붙는 적의 수는 `pranks.count`(0이면 안 나옴)에서 바꿉니다.
+- 카드 구성은 `deck`(일반, 특수, 동료)과 `players`의 `skills`(스킬)에서 바꿉니다. 추가 효과가 나오는 비율은 `deck.special.effects`와 `deck.ally.effects`의 장수입니다.
 - 현재 값은 자동 플레이 승률이 인원과 원정 길이에 상관없이 70% 안팎이 되도록 맞췄습니다.
 
 ## 파일

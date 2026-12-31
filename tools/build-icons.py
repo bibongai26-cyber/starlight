@@ -6,9 +6,9 @@ USE = {
     # 속성
     'fire': 'flame', 'water': 'water-drop', 'wind': 'whirlwind', 'earth': 'peaks', 'electric': 'power-lightning',
     # 추가 효과
-    'heal': 'recycle', 'draw': 'card-draw', 'guard': 'stone-wall', 'combo': 'crossed-slashes', 'taunt': 'human-target',
+    'heal': 'recycle', 'draw': 'card-draw', 'weaken': 'broken-axe', 'combo': 'crossed-slashes', 'taunt': 'human-target',
     # 스킬, 동료
-    'wild': 'polar-star', 'ally': 'shaking-hands',
+    'wild': 'polar-star', 'rainbow': 'rainbow-star', 'boomerang': 'boomerang', 'lucky': 'card-random', 'ally': 'shaking-hands',
     # 합체 공격, 장난꾸러기
     'team': 'sword-clash', 'witch': 'witch-face', 'clown': 'jester-hat', 'thief': 'goblin-head', 'talk': 'talk',
     # 상태

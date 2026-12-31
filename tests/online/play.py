@@ -21,7 +21,7 @@ PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=
  if(s.phase==='over')return{over:s.result};
  if(s.phase==='rest'){if(s.rest.picks[viewer])return null;const l=[...document.querySelectorAll('#hand [data-rest]:not([disabled])')].map(b=>b.dataset.rest);return{rest:l[Math.floor(Math.random()*l.length)]}}
  if(s.phase==='team'){if(!s.team.need.includes(viewer)||s.team.cards[viewer])return null;const l=s.players[viewer].hand.filter(x=>E.teamCard(s,viewer,x));if(mine&&Math.random()<.1)return{do:'cancel'};return{join:l[Math.floor(Math.random()*l.length)].id}}
- if(mine&&btn('team')&&Math.random()<.35)return{do:'team'};
+ if(mine&&btn('team')&&Math.random()<(s.phase==='defend'?(c.needHelp?.7:.1):.2))return{do:'team',wall:s.phase==='defend'};
  if(!mine){ if(!['play','defend'].includes(s.phase)||s.assisted.includes(viewer)||offers.some(o=>o.player===viewer))return null;
    const a=s.players[viewer].hand.filter(x=>E.assistCard(s,x));return a.length&&(c.needHelp||Math.random()<.25)?{offer:a[0].id}:null}
  if(c.all&&['play','defend'].includes(s.phase)){const free=E.assistOptions(s).filter(o=>!offers.some(q=>q.player===o.player));if(free.length&&(c.needHelp||Math.random()<.2))return{assist:free[0].card.id,tab:free[0].player}}
@@ -32,8 +32,8 @@ PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=
  if(s.phase==='scout')return{cards:E.scouted(s).map(x=>x.id).reverse(),do:'arrange'};
  if(s.phase==='defend'){let b=null;for(const x of subs){const d=E.defensePlan(s,x.map(q=>q.id));if(d.ok&&(!b||E.sum(x)<b.v))b={v:E.sum(x),x}}if(b)return{cards:b.x.map(q=>q.id),do:'defend'};window.__w=(window.__wt===s.stats.turns?window.__w:0)+1;window.__wt=s.stats.turns;return (offers.length&&!c.short)||window.__w>12?{cards:own.map(q=>q.id),do:'defend',blind:1}:{wait:c.short?'short':'help'}}
  const job=s.players[viewer].job;if(E.canUseAbility(s)&&['scout','gambler'].includes(job)&&Math.random()<.5)return{do:'ability'};
- let b=null;for(const x of subs){if(!x.length||E.playError(s,x))continue;const p=E.preview(s,x.map(q=>q.id));if(p.damage===undefined)Object.assign(p,{damage:0,active:[],times:{},heal:0,counter:0});const left=E.guardValue(h.filter(q=>!x.includes(q)))+E.defenseBonus(s,s.turn);
-   let v=(p.skill?(left<E.attackOf(E.enemyOf(s))?12:-3):0)+Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.times.draw||0)*6+(p.times.combo?3:0)+(p.times.taunt?3:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&!p.skill&&!p.times.combo&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
+ let b=null;for(const x of subs){if(!x.length||E.playError(s,x))continue;const p=E.preview(s,x.map(q=>q.id));if(p.damage===undefined)Object.assign(p,{damage:0,active:[],times:{},heal:0,counter:0});const left=E.guardValue(h.filter(q=>!x.includes(q)||p.skill==='boomerang'))+E.defenseBonus(s,s.turn);
+   let v=(p.skill==='wild'?(left<E.attackOf(E.enemyOf(s))?12:-3):0)+Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.times.draw||0)*6+(p.times.combo?3:0)+(p.times.taunt?3:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&p.skill!=='wild'&&!p.times.combo&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
  return b?{cards:b.x.map(q=>q.id),do:'play'}:{do:'pass'}}'''
 PEER="globalThis.SE_PEER={host:'127.0.0.1',port:9000,path:'/',secure:false};"
 HOOK=PEER+"(()=>{let r;Object.defineProperty(globalThis,'SE_HAND',{configurable:true,get:()=>r,set:x=>{const f=x.render;x.render=(el,v)=>{window.__v=v;f(el,v)};r=x}});let y;Object.defineProperty(globalThis,'SE_SYNC',{configurable:true,get:()=>y,set:x=>{const f=x.clientState;x.clientState=(a,b)=>{window.__raw={pub:a,priv:b};return f(a,b)};y=x}})})()"
@@ -105,7 +105,9 @@ with sync_playwright() as p:
                 for c in [x for x in on if x not in want]+[x for x in want if x not in on]:
                     if g.locator(f'#hand [data-card="{c}"]').count(): g.click(f'#hand [data-card="{c}"]')
                 if a.get('blind'): shot('blind',allp)
-                if any('skill' in c for c in want) and len(want)>1: shot('star',[allp[0],allp[i+1]]); stats['별빛+카드']=stats.get('별빛+카드',0)+1
+                for name,kr in (('wild','별빛'),('rainbow','무지개'),('boomerang','부메랑')):
+                    if a['do']=='play' and any(c.startswith('skill-'+name) for c in want): shot(name,[allp[0],allp[i+1]]); stats[kr+' 내기']=stats.get(kr+' 내기',0)+1
+                if a.get('wall'): stats['합체 방어']=stats.get('합체 방어',0)+1
                 if a['do']=='revive': shot('fallen',allp)
                 if a['do'] in('play','defend') and a.get('cards'): shot(a['do'],[allp[0],allp[i+1]])
                 b2=g.locator(f'#hand [data-do={a["do"]}]')
@@ -119,13 +121,13 @@ with sync_playwright() as p:
             host.wait_for_selector('#stage:not(.acting)'); before=host.inner_text('.foe'); host.reload(); host.wait_for_selector('.foe'); assert host.inner_text('.foe')==before,'큰 화면 새로고침'
             host.wait_for_function("!document.querySelector('.plates .off')",timeout=20000); print('큰 화면 새로고침 뒤 기기들이 스스로 다시 이어짐')
             # 스스로 나가기: 묻는 창 → 계속하기 → 다시 나가기 → 모두 멈춤 → 첫 화면에서 바로 돌아오기
-            g=phones[0]; h0=g.inner_text('#hand .cards'); leave=lambda: (g.click('#hand [data-do=menu]'), g.click('#dialog [data-do=player-leave]'), g.wait_for_selector('#dialog [data-do=leave-now]'))
+            g=phones[0]; h0=g.inner_text('#hand .cards'); v0=g.evaluate('__v.viewer'); print('나가기 전:',g.evaluate('[__v.state.phase,__v.state.turn,__v.viewer]')); back=lambda: (g.click(f'#hand [data-tab="{v0}"]') if TEST else None, g.wait_for_timeout(150)); leave=lambda: (g.click('#hand [data-do=menu]'), g.click('#dialog [data-do=player-leave]'), g.wait_for_selector('#dialog [data-do=leave-now]'))
             leave(); shot('ask',[(order[0],g)]); g.click('#dialog [data-do=close]'); assert g.locator('#hand').is_visible() and not host.locator('.pause').count(),'계속하기'
             g.go_back(); g.wait_for_selector('#dialog [data-do=leave-now]'); print('뒤로 가기도 물어봄'); g.click('#dialog [data-do=leave-now]'); t0=time.time(); host.wait_for_selector('.pause',timeout=3000); print('나간 뒤 멈추기까지 %.2f초'%(time.time()-t0))
             shot('pause',allp)
             if not TEST: assert '멈춤' in phones[1].inner_text('#hand .prompt') and not phones[1].locator('#hand .actions button').count(),'다른 기기도 멈춤'
-            g.click('[data-do=player-resume]'); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); host.wait_for_selector('.pause',state='detached',timeout=3000); assert g.inner_text('#hand .cards')==h0; print('첫 화면에서 돌아와 같은 손패로 계속')
-            g.reload(); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); g.wait_for_timeout(200)
+            g.click('[data-do=player-resume]'); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); host.wait_for_selector('.pause',state='detached',timeout=3000); print('돌아온 뒤:',g.evaluate('[__v.state.phase,__v.state.turn,__v.viewer]')); back(); assert g.inner_text('#hand .cards')==h0; print('첫 화면에서 돌아와 같은 손패로 계속')
+            g.reload(); g.wait_for_selector('#dialog[open]',timeout=20000); g.click('#dialog [data-do=close]'); g.wait_for_timeout(200); back()
             print('새로고침 뒤 이어가기: 큰 화면 OK, 손패', g.inner_text('#hand .cards')==h0)
             if not TEST:
                 # 기기 교체: 마지막 사람의 기기가 꺼지고 다른 기기가 이어받음
@@ -140,7 +142,7 @@ with sync_playwright() as p:
         else: idle=0
     host.wait_for_timeout(1300); shot('over',[allp[0],allp[1]])
     if done:
-        print('끝난 곳:',phones[0].evaluate("(()=>{const s=__v.state,e=s.enemies[s.enemyIndex];return `${s.enemies.length}명 중 ${s.enemyIndex+1}번째 ${e.tierName} ${e.name} 체력 ${e.hp}/${e.maxHp} 공격 ${e.baseAtk}-${e.shield}, 차례 ${s.stats.turns}`})()"))
+        print('끝난 곳:',phones[0].evaluate("(()=>{const s=__v.state,e=s.enemies[s.enemyIndex];return `${s.enemies.length}명 중 ${s.enemyIndex+1}번째 ${e.tierName} ${e.name} 체력 ${e.hp}/${e.maxHp} 공격 ${e.baseAtk}-${e.weakened}, 차례 ${s.stats.turns}`})()"))
         phones[-1].click('#hand [data-do=again]'); phones[0].wait_for_selector('#dialog[open]'); print('손패에서 새 게임 OK, 큰 화면 창 닫힘', not host.evaluate("document.getElementById('dialog').open"))
         phones[0].click('#dialog [data-do=close]')
     host.click('#stage [data-do=menu]'); host.click('#dialog [data-do=host-close]'); host.click('#dialog [data-do=close-now]'); host.wait_for_selector('[data-do=host-new]'); host.wait_for_timeout(300)

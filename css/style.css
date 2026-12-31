@@ -422,9 +422,9 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .title.boss b { font-size: clamp(44px, 15dvh, 160px); }
 .num { display: flex; align-items: center; gap: .12em; white-space: nowrap; font: 800 clamp(48px, 12dvh, 120px)/1 var(--display); color: #fff; -webkit-text-stroke: .13em #1b0805; paint-order: stroke fill; }
 .num.huge { font-size: clamp(64px, 18dvh, 190px); } .num.strong, .num.team { color: #ffd23f; } .num.weak { color: #b9c4c0; font-size: clamp(40px, 9dvh, 90px); }
-.num.part { font-size: clamp(26px, 7dvh, 70px); } .num.claw { color: #ff7a55; font-size: clamp(38px, 10dvh, 100px); } .num .icon { font-size: .85em; stroke: #1b0805; stroke-width: 34; paint-order: stroke; overflow: visible; }
+.num.part { font-size: clamp(26px, 7dvh, 70px); } .num.part.dec { font-size: clamp(20px, 5dvh, 50px); } .num.claw { color: #ff7a55; font-size: clamp(38px, 10dvh, 100px); } .num .icon { font-size: .85em; stroke: #1b0805; stroke-width: 34; paint-order: stroke; overflow: visible; }
 .pop { width: clamp(56px, 15dvh, 150px); height: clamp(56px, 15dvh, 150px); display: grid; place-items: center; border-radius: 50%; font-size: clamp(34px, 9.4dvh, 94px); color: #21180b; background: radial-gradient(#ffe9b0, #d0a04c 70%); box-shadow: 0 0 0 .05em #8d6222, 0 0 .5em #ffd76a; }
-.pop.heal { background: radial-gradient(#efffe0, #7ddb58 70%); box-shadow: 0 0 .5em #7ddb58; } .pop.guard, .pop.defense { background: radial-gradient(#fff, #a9bcc6 70%); box-shadow: 0 0 .5em #dfe9ee; } .pop.revive { background: radial-gradient(#fff3b0, #ff7a2b 70%); box-shadow: 0 0 .6em #ff6a1f; }
+.pop.heal { background: radial-gradient(#efffe0, #7ddb58 70%); box-shadow: 0 0 .5em #7ddb58; } .pop.weaken { background: radial-gradient(#e9dcff, #8f6fd0 70%); box-shadow: 0 0 .5em #b79cff; } .pop.defense { background: radial-gradient(#fff, #a9bcc6 70%); box-shadow: 0 0 .5em #dfe9ee; } .pop.revive { background: radial-gradient(#fff3b0, #ff7a2b 70%); box-shadow: 0 0 .6em #ff6a1f; }
 .pop.roll .icon { animation: roll .5s linear infinite; } @keyframes roll { to { transform: rotate(360deg); } }
 .imp { font-size: clamp(46px, 13dvh, 130px); color: #8fdc5c; filter: drop-shadow(0 0 3px #000) drop-shadow(0 4px 6px #000a); } .imp .cardlet { position: absolute; right: -14%; bottom: 0; rotate: 20deg; opacity: 0; } .imp.got .cardlet { opacity: 1; }
 .gash { width: 8dvh; height: 82dvh; transform: translate(-50%, -50%) rotate(18deg); } .gash i { display: block; height: 100%; background: linear-gradient(90deg, #5b0805, #d9200f 38%, #ffb09c 50%, #d9200f 62%, #5b0805); clip-path: polygon(38% 0, 78% 24%, 100% 52%, 66% 80%, 44% 100%, 34% 76%, 8% 50%, 22% 20%); }
@@ -474,3 +474,6 @@ h1, h2, h3, .main, .side { font-family: var(--display); font-weight: 800; }
 .rest-pick small { position: absolute; top: 5px; right: 7px; font: 500 13px/1 var(--text); color: var(--brass); } .rest-pick[aria-pressed=true] { background: linear-gradient(#e2b866, #b98434); color: #21180b; box-shadow: none; } .rest-pick[aria-pressed=true] :is(.icon, small) { color: #21180b; } .rest-pick:disabled { opacity: .4; }
 .party .down { rotate: 80deg; opacity: .8; }
 .hand.full.myturn [data-do=revive] { animation: lit 1s ease-in-out infinite alternate; }
+/* 혼자 막기 모자랄 때: 합체 방어 단추가 밝아진다 */
+.ability.call:not(:disabled) { background: linear-gradient(#e2b866, #b98434); color: #21180b; animation: lit 1s ease-in-out infinite alternate; }
+.atk small { font: 500 .42em/1 var(--text); color: #b4c3c2; text-decoration: line-through; margin-left: .2em; }

@@ -9,7 +9,7 @@ const E = require('../js/engine.js');
 function mulberry(a) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const EFFECT = { heal: 1, draw: 5, guard: 4, combo: 2.5, taunt: 1.5 };
+const EFFECT = { heal: 1, draw: 5, weaken: 4, combo: 2.5, taunt: 1.5 };
 function worth(c) {
   if (c.kind === 'skill') return 7;
   if (c.kind === 'ally') return c.effect ? 1 + EFFECT[c.effect] : 1.5 + c.value;
@@ -21,22 +21,23 @@ function subsets(hand) {
   for (let m = 1; m < 1 << hand.length; m++) out.push(hand.filter((_, i) => m & (1 << i)));
   return out;
 }
-// 함께 낼 수 있는 모든 묶음 (한 장, 또는 같은 숫자끼리, 거기에 별빛을 얹은 것)
+// 함께 낼 수 있는 모든 묶음 (한 장, 또는 같은 숫자끼리, 거기에 스킬 카드 한 장을 얹은 것)
 function sets(s) {
   const own = s.players[s.turn].hand.filter(E.usable);
   const out = own.filter((c) => c.kind === 'skill').map((c) => [c]);
   const byValue = {};
   for (const c of own) if (c.kind !== 'skill') (byValue[c.value] = byValue[c.value] || []).push(c);
   for (const group of Object.values(byValue)) out.push(...subsets(group));
-  const star = own.find((c) => c.kind === 'skill');
-  if (star) out.push(...out.filter((x) => x[0].kind !== 'skill').map((x) => [...x, star]));
+  const skills = own.filter((c, i) => c.kind === 'skill' && own.findIndex((x) => x.skill === c.skill) === i);
+  const plain = out.filter((x) => x[0].kind !== 'skill');
+  for (const k of skills) out.push(...plain.map((x) => [...x, k]));
   return out.filter((x) => !E.playError(s, x));
 }
 // 막기: 가장 아깝지 않은 조합. 동료 카드는 한 장까지, 그래도 안 되면 여러 장까지 찾는다
 function bestDefense(s) {
   const own = [[], ...subsets(s.players[s.turn].hand.filter(E.usable))].map((set) => ({ set, sum: E.sum(set), cost: set.reduce((n, x) => n + worth(x), 0) }));
   const bonus = E.defenseBonus(s, s.turn);
-  const atk = E.attackOf(E.enemyOf(s));
+  const atk = E.counterOf(s);
   const options = E.assistOptions({ ...s, phase: 'defend' });
   const bard = (h) => s.players[h.player].job === 'bard';
   const room = s.players.filter((p, i) => i !== s.turn && p.hand.length < s.rules.handLimit).length + 1;
@@ -49,9 +50,9 @@ function bestDefense(s) {
     }
     for (const o of own) {
       const total = o.sum + size;
-      const need = Math.max(0, atk - (fx.guard || 0) * s.rules.guard);
+      const need = Math.max(0, atk - (fx.weaken || 0) * s.rules.weaken);
       if (o.sum + got < need) continue;
-      const gain = Math.min((fx.guard || 0) * s.rules.guard, atk) * 1.6 + (fx.draw || 0) * Math.min(room, s.deck.length) * 1.4 + (fx.heal ? Math.min(total, s.discard.length) * 0.7 : 0);
+      const gain = Math.min((fx.weaken || 0) * s.rules.weaken, atk) * 1.6 + (fx.draw || 0) * Math.min(room, s.deck.length) * 1.4 + (fx.heal ? Math.min(total, s.discard.length) * 0.7 : 0);
       const c = o.cost + cost - gain;
       if (!best || c < best.c) best = { c, a: { type: 'defend', cards: o.set.map((x) => x.id), assists: help.map((h) => ({ player: h.player, card: h.card.id })) } };
     }
@@ -65,6 +66,31 @@ function bestDefense(s) {
   }
   return best ? best.a : { type: 'defend', cards: [] }; // 모두 도와도 못 막으면 그대로 쓰러진다
 }
+// 합체 방어: 모두가 낼 카드 조합 중 가장 아깝지 않게 다 막는 것, 그게 안 되면 가장 많이 막는 것. 가끔 서로 맞추지 못하고 아무거나 낸다
+function blockPicks(s, rnd, slip) {
+  const options = s.players.map((p, player) => p.hand.filter((card) => E.teamCard(s, player, card)).map((card) => ({ player, card, cost: worth(card) }))).filter((l) => l.length);
+  const need = E.counterOf(s) - E.defenseBonus(s, s.turn);
+  let list = [[]];
+  for (const o of options) list = list.flatMap((l) => (rnd() < slip ? [[...l, o[Math.floor(rnd() * o.length)]]] : o.map((x) => [...l, x])));
+  let full = null; let most = null; let thrift = null;
+  for (const l of list) {
+    const d = E.teamBlock(s, l); const k = l.reduce((n, x) => n + x.cost, 0);
+    if (d >= need && (!full || k < full.k)) full = { l, k };
+    if (!most || d > most.d || (d === most.d && k < most.k)) most = { l, d, k };
+    if (!thrift || d * 1.3 - k > thrift.v) thrift = { l, v: d * 1.3 - k };
+  }
+  return [full, most, thrift].filter(Boolean).map((x) => x.l);
+}
+const afterBlock = (s, picks) => { const t = strike(s, picks); return t.phase === 'defend' ? E.apply(t, bestDefense(t)).state : t; };
+/** 혼자(와 동료 카드로) 막기와 합체 방어 중 나은 쪽 */
+function chooseDefense(s, rnd, slip) {
+  const a = bestDefense(s);
+  if (!E.canTeam(s)) return a;
+  const worthOf = (t) => settle(t);
+  let best = { a, v: worthOf(E.apply(s, a).state) };
+  for (const picks of blockPicks(s, rnd, slip)) { const v = worthOf(afterBlock(s, picks)); if (v > best.v) best = { a: { type: 'strike', picks }, v }; }
+  return best.a;
+}
 function bestNext(s) {
   let who = 0; let most = -1;
   s.players.forEach((p, i) => { const v = E.guardValue(p.hand); if (v > most) { most = v; who = i; } });
@@ -77,7 +103,7 @@ function score(s) {
   s.enemies.forEach((e, i) => {
     v += 1.35 * (e.maxHp - Math.max(0, e.hp));
     if (e.outcome) v += 14 + (e.outcome === 'recruited' ? 8 : 0);
-    if (i === s.enemyIndex) v += 2.2 * Math.min(e.shield, e.baseAtk) * Math.min(1, e.hp / 12) ;
+    if (i === s.enemyIndex) v += 2.2 * Math.min(e.weakened, e.baseAtk) * Math.min(1, e.hp / 12) ;
   });
   for (const p of s.players) { for (const x of p.hand) v += worth(x); v -= Math.max(0, 11 - E.guardValue(p.hand)) * 0.8; }
   return v + Math.min(s.deck.length, 16) * 1.3;
@@ -143,14 +169,14 @@ function bestRest(s) {
   const others = s.players.map((p, i) => i).filter((i) => empty(s.players[i]) < 3);
   const pairs = s.reviveTokens < 2 ? others.length - (others.length % 2) : 0;
   const at = others.indexOf(player);
-  return { type: 'rest', player, pick: at < 0 ? 'hand' : at < Math.min(2, pairs) ? 'token' : 'wild' };
+  return { type: 'rest', player, pick: at < 0 ? 'hand' : at < Math.min(2, pairs) ? 'token' : 'skill' };
 }
 
 function choose(s, rnd, slip) {
   if (s.phase === 'rest') return bestRest(s);
   if (s.phase === 'crisis') return { type: 'revive' };
   if (s.phase === 'scout') return { type: 'arrange', order: E.scouted(s).sort((a, b) => worth(b) - worth(a)).map((c) => c.id) };
-  if (s.phase === 'defend') return bestDefense(s);
+  if (s.phase === 'defend') return chooseDefense(s, rnd, slip);
   if (s.phase === 'chooseNext') return bestNext(s);
   if (s.phase === 'taunt') return bestTaunt(s);
   const blind = { ...s, deck: s.deck.slice() }; // 뽑기 순서는 모르는 것으로
@@ -181,19 +207,22 @@ function choose(s, rnd, slip) {
   return ranked[Math.floor(rnd() * k)].a;
 }
 
-function playOne(config, players, seed, slip, length) {
+function playOne(config, players, seed, slip, length, r = {}) {
   const rnd = mulberry(seed * 7919 + 13);
   let s = E.createGame(config, { players, seed, length });
   while (s.phase !== 'over') {
     const a = choose(s, rnd, slip);
+    if (a.type === 'strike' && s.phase === 'defend') r.walls++;
+    if (a.type === 'revive') r.falls++;
+    if (!s.deck.length) r.dry++;
     if (a.type === 'strike') s = strike(s, a.picks); else s = E.apply(s, a).state;
   }
   return s;
 }
 function run(config, players, games, slip, length, from = 0) {
-  const r = { win: 0, turns: 0, dmg: 0, rec: 0, winTurns: 0, reach: {}, byJob: {} };
+  const r = { walls: 0, falls: 0, dry: 0, win: 0, turns: 0, dmg: 0, rec: 0, winTurns: 0, reach: {}, byJob: {} };
   for (let g = from; g < from + games; g++) {
-    const s = playOne(config, players, g + 1, slip, length);
+    const s = playOne(config, players, g + 1, slip, length, r);
     const won = s.result === 'win';
     for (const p of s.players) if (p.job) { const j = r.byJob[p.job] || (r.byJob[p.job] = [0, 0]); j[1]++; if (won) j[0]++; }
     if (won) { r.win++; r.winTurns += s.stats.turns; } else { const t = E.enemyOf(s).tierName; r.reach[t] = (r.reach[t] || 0) + 1; }
@@ -203,9 +232,9 @@ function run(config, players, games, slip, length, from = 0) {
   return {
     '적': length || '5~10', '인원': players, '승률': `${((100 * r.win) / games).toFixed(0)}%`,
     '이긴 판 차례': r.win ? (r.winTurns / r.win).toFixed(1) : '-', '이긴 판 시간(분)': r.win ? min(r.winTurns / r.win) : '-',
-    '차례당 피해': (r.dmg / r.turns).toFixed(1), '포섭': (r.rec / games).toFixed(1),
+    '차례당 피해': (r.dmg / r.turns).toFixed(1), '포섭': (r.rec / games).toFixed(1), '합체 방어': (r.walls / games).toFixed(1), '부활': (r.falls / games).toFixed(1),
     '진 곳': Object.values(config.tiers).map((t) => `${t.name} ${Math.round((100 * (r.reach[t.name] || 0)) / games)}`).join(' '),
-    raw: { win: r.win / games, reach: r.reach, minutes: (r.winTurns / Math.max(1, r.win) * config.secondsPerTurn) / 60 },
+    raw: { win: r.win / games, reach: r.reach, dry: r.dry / games, minutes: (r.winTurns / Math.max(1, r.win) * config.secondsPerTurn) / 60 },
     jobs: Object.keys(config.jobs).filter((j) => r.byJob[j]).map((j) => `${config.jobs[j].name} ${Math.round((100 * r.byJob[j][0]) / r.byJob[j][1])}`).join(' '),
   };
 }
