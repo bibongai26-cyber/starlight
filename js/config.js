@@ -4,7 +4,7 @@
  */
 (function (root) {
   const CONFIG = {
-    version: '0.12.0',   // 올릴 때마다 바꾸고, index.html 의 ?v= 도 같게 (안 바꾸면 기기에 옛 파일이 남음)
+    version: '0.12.1',   // 올릴 때마다 바꾸고, index.html 의 ?v= 도 같게 (안 바꾸면 기기에 옛 파일이 남음)
 
     // 속성. beats: 이 속성이 이기는 속성 (물 > 불 > 바람 > 땅 > 전기 > 물)
     suits: {

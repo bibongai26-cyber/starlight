@@ -12,6 +12,9 @@
   const PREFIX = 'starlight-expedition-';
   const PING = 2000;     // 살아 있다는 신호 간격
   const SILENT = 6000;   // 이만큼 조용하면 끊긴 것으로 본다
+  const SLOW = 6000;     // 예비 통로로 이어졌을 때의 신호 간격
+  const SLOW_SILENT = 20000;
+  const quietFor = (conn) => (conn && conn.slow ? SLOW_SILENT : SILENT);
   const DIRECT = 3000;   // 직접 연결을 이만큼 기다려 보고 예비 통로도 찾는다
   const UID_KEY = 'starlight/uid';
 
@@ -125,8 +128,8 @@
       let lost = false;
       for (const m of members.values()) {
         if (slept) m.seen = now;
-        if (m.online && now - m.seen > SILENT) { m.online = false; lost = true; }
-        tell(m.conn, { t: 'ping' });
+        if (m.online && now - m.seen > quietFor(m.conn)) { m.online = false; lost = true; }
+        if (!m.conn.slow) tell(m.conn, { t: 'ping' }); // 예비 통로에서는 손패 기기의 신호에 대답만 한다
       }
       if (lost) changed();
       if (peer.destroyed) {
@@ -233,11 +236,11 @@
     let last = Date.now(); let pinged = 0;
     const tick = setInterval(() => {
       const now = Date.now();
-      if (now - last > 3000) seen = Math.max(seen, now - SILENT + 3000); // 화면이 꺼졌다 켜짐: 3초 안에 대답이 없으면 다시 잇는다
+      if (now - last > 3000) seen = Math.max(seen, now - quietFor(conn) + 3000); // 화면이 꺼졌다 켜짐: 3초 안에 대답이 없으면 다시 잇는다
       last = now;
       if (!live) return;
-      if (now - pinged >= PING) { pinged = now; tell(conn, { t: 'ping' }); }
-      if (now - seen > SILENT) fail('lost');
+      if (now - pinged >= (conn.slow ? SLOW : PING)) { pinged = now; tell(conn, { t: 'ping' }); }
+      if (now - seen > quietFor(conn)) fail('lost');
     }, 1000);
 
     attempt();

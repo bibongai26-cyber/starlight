@@ -1,6 +1,6 @@
 # 연출과 효과음 시험: 소리 파일이 모두 있는지, 연출 중 새로고침·되돌리기·건너뛰기·나가기, 이겨서 끝나는 장면
 # node server.js 를 켜 두고 python3 show.py
-import os, re, sys, time
+import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 HERE=os.path.dirname(os.path.abspath(__file__)); src=open(os.path.join(HERE,'play.py'),encoding='utf-8').read()
 RELAY=False

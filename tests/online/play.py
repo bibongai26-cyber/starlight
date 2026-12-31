@@ -35,7 +35,7 @@ PICK='''()=>{const c=window.__v;if(!c)return null;const {state:s,viewer,offers}=
    let v=(p.skill==='wild'?(left<E.attackOf(E.enemyOf(s))?12:-3):0)+Math.min(p.damage,E.enemyOf(s).hp)+(p.outcome?15:0)+(p.outcome==='recruited'?10:0)+(p.times.draw||0)*6+(p.times.combo?3:0)+(p.times.taunt?3:0)+Math.min(p.heal,s.discard.length)-(!p.outcome&&p.skill!=='wild'&&!p.times.combo&&left<p.counter?60:0)-x.length*2;if(!b||v>b.v)b={v,x}}
  return b?{cards:b.x.map(q=>q.id),do:'play'}:{do:'pass'}}'''
 RELAY='relay' in sys.argv # 기기끼리의 직접 연결을 막고 예비 통로로만
-PEER="globalThis.SE_PEER={host:'127.0.0.1',port:9000,path:'/',secure:false"+(",config:{iceServers:[],iceTransportPolicy:'relay'}" if RELAY else '')+"};globalThis.SE_RELAY_SERVERS=['ws://127.0.0.1:8124/mqtt'];"
+PEER="globalThis.SE_PEER={host:'127.0.0.1',port:9000,path:'/',secure:false"+(",config:{iceServers:[],iceTransportPolicy:'relay'}" if RELAY else '')+"};globalThis.SE_RELAY_SERVERS="+json.dumps([u for k,u in (('mqtt','mqtt+ws://127.0.0.1:8124/mqtt'),('nostr','nostr+ws://127.0.0.1:8125')) if 'only-'+k in sys.argv or not any(a.startswith('only-') for a in sys.argv)])+";"
 HOOK=PEER+"(()=>{let r;Object.defineProperty(globalThis,'SE_HAND',{configurable:true,get:()=>r,set:x=>{const f=x.render;x.render=(el,v)=>{window.__v=v;f(el,v)};r=x}});let y;Object.defineProperty(globalThis,'SE_SYNC',{configurable:true,get:()=>y,set:x=>{const f=x.clientState;x.clientState=(a,b)=>{window.__raw={pub:a,priv:b};return f(a,b)};y=x}})})()"
 errs=[]
 with sync_playwright() as p:
@@ -68,6 +68,9 @@ with sync_playwright() as p:
         assert len(seats)==(N if TEST else 1) and set(raw['priv']['hands'])=={str(x) for x in seats}, '남의 손패'
     assert len(phones[0].evaluate('__v.state.players'))==N
     seen=set(); steps=0; stats={}; tested=False
+    def tap(g,q): # 누르려는 사이 다른 기기 때문에 화면이 바뀌었으면 사람처럼 그냥 넘어간다
+        try: g.click(q,timeout=1500)
+        except Exception: stats['헛누름']=stats.get('헛누름',0)+1
     def shot(k,pages):
         if SHOTS and k not in seen:
             seen.add(k); host.wait_for_timeout(350)
@@ -87,23 +90,23 @@ with sync_playwright() as p:
             if 'wait' in a: shot(a['wait'],allp); k='도움 기다림' if a['wait']=='help' else '모자람'; stats[k]=stats.get(k,0)+1; continue
             steps+=1; moved=True
             if 'offer' in a:
-                g.click(f'#hand [data-card="{a["offer"]}"]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
+                tap(g,f'#hand [data-card="{a["offer"]}"]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
             if 'rest' in a:
-                shot('rest',allp); g.click(f'#hand [data-rest="{a["rest"]}"]'); stats['쉼터 '+a['rest']]=stats.get('쉼터 '+a['rest'],0)+1; g.wait_for_timeout(80); shot('rest2',allp); continue
+                shot('rest',allp); tap(g,f'#hand [data-rest="{a["rest"]}"]'); stats['쉼터 '+a['rest']]=stats.get('쉼터 '+a['rest'],0)+1; g.wait_for_timeout(80); shot('rest2',allp); continue
             if 'join' in a:
-                shot('team',allp); g.click(f'#hand [data-card="{a["join"]}"]'); stats['합체 고르기']=stats.get('합체 고르기',0)+1; g.wait_for_timeout(80); shot('team2',allp)
+                shot('team',allp); tap(g,f'#hand [data-card="{a["join"]}"]'); stats['합체 고르기']=stats.get('합체 고르기',0)+1; g.wait_for_timeout(80); shot('team2',allp)
                 if host.locator('.shout').count(): shot('count',allp)
                 continue
             if 'assist' in a:
                 assert g.locator('#hand .assists button').count()==0, '내 차례에 동료 카드 버튼'
-                g.click(f'#hand [data-tab="{a["tab"]}"]'); g.click(f'#hand [data-card="{a["assist"]}"]'); g.wait_for_timeout(60); shot('tab',allp); g.click('#hand [data-do=follow]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
+                tap(g,f'#hand [data-tab="{a["tab"]}"]'); tap(g,f'#hand [data-card="{a["assist"]}"]'); g.wait_for_timeout(60); shot('tab',allp); tap(g,'#hand [data-do=follow]'); stats['보태기']=stats.get('보태기',0)+1; g.wait_for_timeout(60); shot('offer',allp); continue
             if a.get('star'): stats['별빛 막기']=stats.get('별빛 막기',0)+1
-            if 'taunt' in a: shot('taunt',[allp[0],allp[i+1]]); g.click(f'#hand [data-taunt="{a["taunt"]}"]'); stats['도발']=stats.get('도발',0)+1; g.wait_for_timeout(80); shot('taunted',allp)
+            if 'taunt' in a: shot('taunt',[allp[0],allp[i+1]]); tap(g,f'#hand [data-taunt="{a["taunt"]}"]'); stats['도발']=stats.get('도발',0)+1; g.wait_for_timeout(80); shot('taunted',allp)
             else:
                 if g.evaluate('!!__v.state.combo') and a['do']!='ability': stats['연격']=stats.get('연격',0)+1; shot('combo',allp)
                 on=set(g.evaluate("[...document.querySelectorAll('#hand [data-card][aria-pressed=true]')].map(b=>b.dataset.card)")); want=a.get('cards',[])
                 for c in [x for x in on if x not in want]+[x for x in want if x not in on]:
-                    if g.locator(f'#hand [data-card="{c}"]').count(): g.click(f'#hand [data-card="{c}"]')
+                    if g.locator(f'#hand [data-card="{c}"]').count(): tap(g,f'#hand [data-card="{c}"]')
                 if a.get('blind'): shot('blind',allp)
                 for name,kr in (('wild','별빛'),('rainbow','무지개'),('boomerang','부메랑')):
                     if a['do']=='play' and any(c.startswith('skill-'+name) for c in want): shot(name,[allp[0],allp[i+1]]); stats[kr+' 내기']=stats.get(kr+' 내기',0)+1
@@ -111,7 +114,7 @@ with sync_playwright() as p:
                 if a['do']=='revive': shot('fallen',allp)
                 if a['do'] in('play','defend') and a.get('cards'): shot(a['do'],[allp[0],allp[i+1]])
                 b2=g.locator(f'#hand [data-do={a["do"]}]')
-                if b2.count() and b2.is_enabled(): b2.click(); stats[a['do']]=stats.get(a['do'],0)+1
+                if b2.count() and b2.is_enabled(): tap(g,f'#hand [data-do={a["do"]}]'); stats[a['do']]=stats.get(a['do'],0)+1
             g.wait_for_timeout(70)
         ov=[(n,pg.evaluate("[document.documentElement.scrollWidth-innerWidth,document.documentElement.scrollHeight-innerHeight]")) for n,pg in allp]
         for n,o in ov:
